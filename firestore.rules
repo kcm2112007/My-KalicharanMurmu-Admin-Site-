@@ -1,0 +1,268 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 4.1: Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedEmail() && (
+        request.auth.token.email == 'mmanager268@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isSafeStringList(arr, maxLen, maxItemLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= maxItemLen));
+    }
+
+    // Validation Blueprints
+    function isValidSitePublicDoc(data, docKey) {
+      return data.keys().hasAll(['docKey', 'payload', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['docKey', 'payload', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.docKey is string
+        && data.docKey == docKey
+        && docKey in ['profile', 'settings', 'skills', 'education', 'achievements', 'experience', 'digitalPresence']
+        && data.payload is map
+        && data.updatedBy is string
+        && data.updatedBy == request.auth.uid
+        && data.updatedBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProject(data, projectId) {
+      return data.keys().hasAll(['id', 'name', 'description', 'status', 'featured', 'published', 'order', 'authorId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'description', 'technologies', 'liveUrl', 'githubUrl', 'image', 'status', 'featured', 'published', 'order', 'authorId', 'createdAt', 'updatedAt'])
+        && data.id is string
+        && data.id == projectId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 140
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 4000
+        && (!('technologies' in data) || isSafeStringList(data.technologies, 20, 60))
+        && (!('liveUrl' in data) || (data.liveUrl is string && data.liveUrl.size() <= 500))
+        && (!('githubUrl' in data) || (data.githubUrl is string && data.githubUrl.size() <= 500))
+        && (!('image' in data) || (data.image is string && data.image.size() <= 500))
+        && data.status in ['Completed', 'In Progress', 'Planned', 'Archived']
+        && data.featured is bool
+        && data.published is bool
+        && data.order is number
+        && data.authorId is string && data.authorId == request.auth.uid && data.authorId.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMemory(data, memoryId) {
+      return data.keys().hasAll(['id', 'caption', 'status', 'featured', 'order', 'authorId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'title', 'caption', 'images', 'coverImage', 'memoryDate', 'publishedDate', 'location', 'category', 'tags', 'featured', 'status', 'altText', 'order', 'authorId', 'createdAt', 'updatedAt'])
+        && data.id is string
+        && data.id == memoryId
+        && (!('title' in data) || (data.title is string && data.title.size() <= 160))
+        && data.caption is string && data.caption.size() >= 1 && data.caption.size() <= 4000
+        && (!('images' in data) || (data.images is list && data.images.size() <= 12 && (data.images.size() == 0 || data.images[0] is string || data.images[0] is map)))
+        && (!('coverImage' in data) || (data.coverImage is string && data.coverImage.size() <= 500))
+        && (!('memoryDate' in data) || (data.memoryDate is string && data.memoryDate.size() <= 32))
+        && (!('publishedDate' in data) || (data.publishedDate is string && data.publishedDate.size() <= 64))
+        && (!('location' in data) || (data.location is string && data.location.size() <= 160))
+        && (!('category' in data) || (data.category is string && data.category.size() <= 80))
+        && (!('tags' in data) || isSafeStringList(data.tags, 15, 50))
+        && data.featured is bool
+        && data.status in ['published', 'draft']
+        && (!('altText' in data) || (data.altText is string && data.altText.size() <= 240))
+        && data.order is number
+        && data.authorId is string && data.authorId == request.auth.uid && data.authorId.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidJournalEntry(data, postId) {
+      return data.keys().hasAll(['id', 'title', 'slug', 'excerpt', 'content', 'status', 'featured', 'order', 'authorId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'title', 'slug', 'excerpt', 'content', 'category', 'tags', 'coverImage', 'readingTime', 'publishedAt', 'featured', 'status', 'order', 'authorId', 'createdAt', 'updatedAt'])
+        && data.id is string
+        && data.id == postId
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 180
+        && data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 120 && data.slug.matches('^[a-z0-9-]+$')
+        && data.excerpt is string && data.excerpt.size() >= 1 && data.excerpt.size() <= 500
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 40000
+        && (!('category' in data) || (data.category is string && data.category.size() <= 80))
+        && (!('tags' in data) || isSafeStringList(data.tags, 12, 50))
+        && (!('coverImage' in data) || (data.coverImage is string && data.coverImage.size() <= 500))
+        && (!('readingTime' in data) || (data.readingTime is string && data.readingTime.size() <= 32))
+        && (!('publishedAt' in data) || (data.publishedAt is string && data.publishedAt.size() <= 64))
+        && data.featured is bool
+        && data.status in ['published', 'draft']
+        && data.order is number
+        && data.authorId is string && data.authorId == request.auth.uid && data.authorId.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditEvent(data, eventId) {
+      return data.keys().hasAll(['id', 'action', 'actorUid', 'createdAt'])
+        && data.keys().hasOnly(['id', 'action', 'actorUid', 'detail', 'createdAt'])
+        && data.id is string
+        && data.id == eventId
+        && data.action is string && data.action.size() >= 2 && data.action.size() <= 80
+        && data.actorUid is string && data.actorUid == request.auth.uid && data.actorUid.size() <= 128
+        && (!('detail' in data) || (data.detail is string && data.detail.size() <= 500))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAdminPrivateDoc(data, docKey) {
+      return data.keys().hasAll(['docKey', 'payload', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['docKey', 'payload', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.docKey is string
+        && data.docKey == docKey
+        && data.payload is map
+        && data.updatedBy is string && data.updatedBy == request.auth.uid && data.updatedBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Connection health check endpoint (no sensitive data)
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    // Admin registry (read-own-record only; never client-writable)
+    match /admins/{uid} {
+      allow get: if isSignedIn() && request.auth.uid == uid;
+      allow list, write: if false;
+    }
+
+    // Public portfolio config documents
+    match /site_public/{docKey} {
+      allow get, list: if true;
+      allow create: if isSignedIn()
+        && isValidId(docKey)
+        && isValidSitePublicDoc(incoming(), docKey)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isSignedIn()
+        && isValidId(docKey)
+        && isValidSitePublicDoc(incoming(), docKey)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['payload', 'updatedBy', 'updatedAt'])
+        && isAdmin();
+      allow delete: if isSignedIn() && isValidId(docKey) && isAdmin();
+    }
+
+    // Projects (drafts isolated from public reads/lists)
+    match /projects/{projectId} {
+      allow get: if isValidId(projectId) && (resource.data.published == true || isAdmin());
+      allow list: if resource.data.published == true || isAdmin();
+      allow create: if isSignedIn()
+        && isValidId(projectId)
+        && isValidProject(incoming(), projectId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isSignedIn()
+        && isValidId(projectId)
+        && isValidProject(incoming(), projectId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'technologies', 'liveUrl', 'githubUrl', 'image', 'status', 'featured', 'published', 'order', 'authorId', 'updatedAt'])
+        && isAdmin();
+      allow delete: if isSignedIn() && isValidId(projectId) && isAdmin();
+    }
+
+    // Memories (drafts isolated from public reads/lists)
+    match /memories/{memoryId} {
+      allow get: if isValidId(memoryId) && (resource.data.status == 'published' || isAdmin());
+      allow list: if resource.data.status == 'published' || isAdmin();
+      allow create: if isSignedIn()
+        && isValidId(memoryId)
+        && isValidMemory(incoming(), memoryId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isSignedIn()
+        && isValidId(memoryId)
+        && isValidMemory(incoming(), memoryId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'caption', 'images', 'coverImage', 'memoryDate', 'publishedDate', 'location', 'category', 'tags', 'featured', 'status', 'altText', 'order', 'authorId', 'updatedAt'])
+        && isAdmin();
+      allow delete: if isSignedIn() && isValidId(memoryId) && isAdmin();
+    }
+
+    // Journal entries (drafts isolated from public reads/lists)
+    match /journal/{postId} {
+      allow get: if isValidId(postId) && (resource.data.status == 'published' || isAdmin());
+      allow list: if resource.data.status == 'published' || isAdmin();
+      allow create: if isSignedIn()
+        && isValidId(postId)
+        && isValidJournalEntry(incoming(), postId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isSignedIn()
+        && isValidId(postId)
+        && isValidJournalEntry(incoming(), postId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'slug', 'excerpt', 'content', 'category', 'tags', 'coverImage', 'readingTime', 'publishedAt', 'featured', 'status', 'order', 'authorId', 'updatedAt'])
+        && isAdmin();
+      allow delete: if isSignedIn() && isValidId(postId) && isAdmin();
+    }
+
+    // Admin security audit log (strictly admin-only)
+    match /admin_audit/{eventId} {
+      allow get: if isValidId(eventId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isSignedIn()
+        && isValidId(eventId)
+        && isValidAuditEvent(incoming(), eventId)
+        && incoming().createdAt == request.time
+        && isAdmin();
+      allow update, delete: if false;
+    }
+
+    // Private admin configuration (strictly admin-only)
+    match /admin_private/{docKey} {
+      allow get: if isValidId(docKey) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isSignedIn()
+        && isValidId(docKey)
+        && isValidAdminPrivateDoc(incoming(), docKey)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isSignedIn()
+        && isValidId(docKey)
+        && isValidAdminPrivateDoc(incoming(), docKey)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['payload', 'updatedBy', 'updatedAt'])
+        && isAdmin();
+      allow delete: if isSignedIn() && isValidId(docKey) && isAdmin();
+    }
+  }
+}

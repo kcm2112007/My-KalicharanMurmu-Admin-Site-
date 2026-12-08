@@ -1,0 +1,1016 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' https://www.gstatic.com https://apis.google.com; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; frame-src 'self' https://*.firebaseapp.com https://accounts.google.com; object-src 'none'; base-uri 'self'; form-action 'self';"
+    />
+    <title>Admin Access — Personal Control System</title>
+    <link rel="icon" type="image/svg+xml" href="../favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../assets/css/styles.css" />
+    <link rel="stylesheet" href="./admin.css" />
+    <script src="../assets/js/theme-init.js"></script>
+  </head>
+  <body>
+    <!-- Dedicated Cyberpunk Google Administrator Gate -->
+    <main id="auth-gate" class="auth-gate">
+      <section class="auth-hud-card" aria-labelledby="auth-gate-title">
+        <div>
+          <p class="auth-eyebrow">ADMIN ACCESS</p>
+          <h1 id="auth-gate-title" class="auth-title">PERSONAL CONTROL SYSTEM</h1>
+          <p class="auth-subtitle">AUTHORIZED PERSONNEL ONLY</p>
+        </div>
+
+        <div class="auth-divider"></div>
+
+        <p class="auth-copy">
+          Sign in with your authorized administrator Google account to manage portfolio records, publish projects, upload memories, write journal entries, and monitor active sessions.
+        </p>
+
+        <div id="auth-status-banner" class="auth-status-banner" role="status" aria-live="polite" hidden></div>
+
+        <button type="button" id="google-signin-btn" class="google-btn">
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="currentColor" d="M21.8 12.2c0-.7-.1-1.4-.2-2H12v3.8h5.5c-.2 1.2-1 2.3-2 3v2.5h3.2c1.9-1.8 3.1-4.3 3.1-7.3z" />
+            <path fill="currentColor" d="M12 22c2.7 0 5-.9 6.7-2.5l-3.2-2.5c-.9.6-2.1 1-3.5 1-2.7 0-4.9-1.8-5.7-4.3H3v2.6C4.7 19.7 8.1 22 12 22z" />
+            <path fill="currentColor" d="M6.3 13.7c-.2-.6-.3-1.2-.3-1.7s.1-1.1.3-1.7V7.7H3C2.3 9 2 10.5 2 12s.3 3 1 4.3l3.3-2.6z" />
+            <path fill="currentColor" d="M12 6c1.5 0 2.8.5 3.9 1.5l2.9-2.9C17 2.9 14.7 2 12 2 8.1 2 4.7 4.3 3 7.7l3.3 2.6C7.1 7.8 9.3 6 12 6z" />
+          </svg>
+          <span>Continue with Google</span>
+        </button>
+
+        <div class="auth-footer-links">
+          <a href="../" class="btn btn-ghost btn-sm">&larr; Public Portfolio</a>
+          <span class="field-hint">Firebase Auth + Session Token Guard</span>
+        </div>
+      </section>
+    </main>
+
+    <!-- Authenticated Control System Dashboard -->
+    <div id="admin-app" class="admin-shell" hidden>
+      <div id="sidebar-backdrop" class="sidebar-backdrop" hidden></div>
+
+      <!-- 11-Section Control System Sidebar -->
+      <aside id="admin-sidebar" class="admin-sidebar" aria-label="Control system navigation">
+        <div class="sidebar-brand">
+          <span class="sidebar-title">CONTROL SYSTEM</span>
+          <button type="button" id="sidebar-close-btn" class="icon-btn mobile-only" aria-label="Close sidebar">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+
+        <nav class="sidebar-nav">
+          <button type="button" class="sidebar-link is-active" data-tab="overview">1. Overview</button>
+          <button type="button" class="sidebar-link" data-tab="profile">2. Profile</button>
+          <button type="button" class="sidebar-link" data-tab="projects">3. Projects</button>
+          <button type="button" class="sidebar-link" data-tab="memories">4. Memories</button>
+          <button type="button" class="sidebar-link" data-tab="journal">5. Journal</button>
+          <button type="button" class="sidebar-link" data-tab="digital-presence">6. Digital Presence</button>
+          <button type="button" class="sidebar-link" data-tab="education">7. Education</button>
+          <button type="button" class="sidebar-link" data-tab="achievements">8. Achievements</button>
+          <button type="button" class="sidebar-link" data-tab="contact">9. Contact Settings</button>
+          <button type="button" class="sidebar-link" data-tab="settings">10. Website Settings</button>
+          <button type="button" class="sidebar-link" data-tab="security">11. Security &amp; Sessions</button>
+        </nav>
+
+        <div class="sidebar-footer">
+          <div class="user-summary">
+            <span class="user-label">Verified Google Admin</span>
+            <strong class="user-handle" id="sidebar-admin-email">Checking...</strong>
+          </div>
+          <div class="sidebar-footer-actions">
+            <a href="../" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">
+              View Public Site
+            </a>
+            <button type="button" id="logout-btn" class="btn btn-danger btn-sm">
+              Log Out
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Workspace Content -->
+      <div class="admin-main">
+        <header class="admin-topbar">
+          <div class="topbar-left">
+            <button type="button" id="sidebar-open-btn" class="icon-btn mobile-only" aria-label="Open menu">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <line x1="3" y1="6" x2="21" y2="6"></line>
+                <line x1="3" y1="12" x2="21" y2="12"></line>
+                <line x1="3" y1="18" x2="21" y2="18"></line>
+              </svg>
+            </button>
+            <h1 class="topbar-heading" id="panel-heading">Overview</h1>
+          </div>
+
+          <div class="topbar-right">
+            <button type="button" id="refresh-all-btn" class="btn btn-secondary btn-sm">Refresh Data</button>
+            <button type="button" id="admin-theme-toggle" class="btn btn-secondary btn-sm">Theme</button>
+            <button type="button" id="topbar-logout-btn" class="btn btn-danger btn-sm">Log Out</button>
+          </div>
+        </header>
+
+        <div id="global-toast" class="global-toast" role="status" aria-live="polite" hidden></div>
+
+        <div class="admin-content">
+          <!-- 1. Overview Panel -->
+          <section class="panel" id="panel-overview" data-panel="overview">
+            <div class="panel-card form-stack">
+              <div class="card-header-row">
+                <div>
+                  <h2 class="card-title">Personal Control System</h2>
+                  <p class="field-hint" id="last-refreshed-label">Live Firestore &amp; static fallback synchronized.</p>
+                </div>
+                <button type="button" id="overview-refresh-btn" class="btn btn-secondary btn-sm">Sync Now</button>
+              </div>
+
+              <div class="overview-ledger">
+                <div class="ledger-row">
+                  <span class="ledger-label">Projects (Published / Total)</span>
+                  <span class="ledger-value" id="stat-projects">0 / 0</span>
+                </div>
+                <div class="ledger-row">
+                  <span class="ledger-label">Memories (Published / Total)</span>
+                  <span class="ledger-value" id="stat-memories">0 / 0</span>
+                </div>
+                <div class="ledger-row">
+                  <span class="ledger-label">Journal (Published / Total)</span>
+                  <span class="ledger-value" id="stat-journal">0 / 0</span>
+                </div>
+                <div class="ledger-row">
+                  <span class="ledger-label">Digital Platforms (Public / Total)</span>
+                  <span class="ledger-value" id="stat-platforms">0 / 0</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="panel-card form-stack">
+              <h2 class="card-title">Quick Actions</h2>
+              <div class="quick-actions-grid">
+                <button type="button" class="btn btn-primary" data-jump="profile">Edit Profile</button>
+                <button type="button" class="btn btn-secondary" id="quick-add-project">Add Project</button>
+                <button type="button" class="btn btn-secondary" id="quick-add-memory">New Memory</button>
+                <button type="button" class="btn btn-secondary" id="quick-add-journal">Write Journal Entry</button>
+                <button type="button" class="btn btn-secondary" id="quick-add-dp">Add Platform</button>
+                <button type="button" class="btn btn-secondary" data-jump="security">Security &amp; Sessions</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- 2. Profile Panel (+ Skills & Experience Subtabs) -->
+          <section class="panel" id="panel-profile" data-panel="profile" hidden>
+            <div class="subtab-bar" role="tablist" aria-label="Profile sub-sections">
+              <button type="button" class="subtab-btn is-active" data-profile-subtab="biography" role="tab" aria-selected="true">
+                Biography &amp; Photo
+              </button>
+              <button type="button" class="subtab-btn" data-profile-subtab="skills" role="tab" aria-selected="false">
+                Technical Skills
+              </button>
+              <button type="button" class="subtab-btn" data-profile-subtab="experience" role="tab" aria-selected="false">
+                Experience
+              </button>
+            </div>
+
+            <div id="profile-subpanel-biography">
+              <form id="profile-form" class="panel-card form-stack">
+                <div class="card-header-row">
+                  <div>
+                    <h2 class="card-title">Profile &amp; Identity</h2>
+                    <p class="field-hint">Updates public Hero &amp; About sections immediately.</p>
+                  </div>
+                  <button type="submit" class="btn btn-primary btn-sm">Save Profile</button>
+                </div>
+
+                <div class="photo-upload-row">
+                  <img id="profile-photo-preview" src="../assets/images/cyber-portrait.jpg" alt="Profile preview" class="avatar-preview" />
+                  <div class="photo-upload-controls">
+                    <label for="profile-photo-url" class="form-label">Profile Photograph Path / URL</label>
+                    <div class="inline-form">
+                      <input type="text" id="profile-photo-url" name="photo" class="form-input" placeholder="./assets/images/cyber-portrait.jpg" />
+                      <button type="button" id="profile-photo-upload-btn" class="btn btn-secondary btn-sm">Upload Photo</button>
+                    </div>
+                    <input type="file" id="profile-photo-file" accept="image/jpeg,image/png,image/webp" hidden />
+                  </div>
+                </div>
+
+                <div class="form-grid-2">
+                  <div class="form-row">
+                    <label for="prof-name" class="form-label">Full Name</label>
+                    <input type="text" id="prof-name" name="name" class="form-input" required />
+                  </div>
+                  <div class="form-row">
+                    <label for="prof-title" class="form-label">Professional Title</label>
+                    <input type="text" id="prof-title" name="title" class="form-input" required />
+                  </div>
+                  <div class="form-row">
+                    <label for="prof-location" class="form-label">Location</label>
+                    <input type="text" id="prof-location" name="location" class="form-input" required />
+                  </div>
+                  <div class="form-row">
+                    <label for="prof-email" class="form-label">Public Email</label>
+                    <input type="email" id="prof-email" name="email" class="form-input" />
+                  </div>
+                  <div class="form-row">
+                    <label for="prof-github" class="form-label">GitHub Profile URL</label>
+                    <input type="url" id="prof-github" name="github" class="form-input" />
+                  </div>
+                  <div class="form-row">
+                    <label for="prof-interests" class="form-label">Interests (comma-separated)</label>
+                    <input type="text" id="prof-interests" name="interests" class="form-input" />
+                  </div>
+                </div>
+
+                <div class="form-row">
+                  <label for="prof-headline" class="form-label">About Headline</label>
+                  <input type="text" id="prof-headline" name="headline" class="form-input" />
+                </div>
+
+                <div class="form-row">
+                  <label for="prof-intro" class="form-label">Hero Introduction</label>
+                  <textarea id="prof-intro" name="shortIntro" rows="2" class="form-textarea"></textarea>
+                </div>
+
+                <div class="form-row">
+                  <label for="prof-bio" class="form-label">Full Biography</label>
+                  <textarea id="prof-bio" name="bio" rows="5" class="form-textarea"></textarea>
+                </div>
+
+                <div class="subsection">
+                  <div class="card-header-row">
+                    <h3 class="subsection-title">Quick Social Links</h3>
+                    <button type="button" id="add-social-btn" class="btn btn-secondary btn-sm">Add Link</button>
+                  </div>
+                  <div id="social-links-editor" class="dynamic-list"></div>
+                </div>
+
+                <div class="form-footer-actions">
+                  <button type="submit" class="btn btn-primary">Save Profile</button>
+                </div>
+              </form>
+            </div>
+
+            <div id="profile-subpanel-skills" class="form-stack" hidden>
+              <div class="panel-card form-stack">
+                <div class="card-header-row">
+                  <h2 class="card-title">Skill Categories</h2>
+                  <div class="inline-form">
+                    <input type="text" id="new-category-input" class="form-input" placeholder="New category" />
+                    <button type="button" id="add-category-btn" class="btn btn-secondary btn-sm">Add Category</button>
+                  </div>
+                </div>
+                <div id="categories-list" class="category-list"></div>
+              </div>
+
+              <div class="panel-card">
+                <div class="card-header-row">
+                  <h2 class="card-title">Technical Index Items</h2>
+                  <button type="button" id="add-skill-btn" class="btn btn-primary btn-sm">Add Skill</button>
+                </div>
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>Order</th>
+                        <th>Skill</th>
+                        <th>Category</th>
+                        <th>Level</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody id="skills-tbody"></tbody>
+                  </table>
+                </div>
+                <p id="skills-admin-empty" class="empty-note" hidden>No skills added yet.</p>
+              </div>
+            </div>
+
+            <div id="profile-subpanel-experience" hidden>
+              <div class="panel-card">
+                <div class="card-header-row">
+                  <h2 class="card-title">Experience Entries</h2>
+                  <button type="button" id="add-experience-btn" class="btn btn-primary btn-sm">Add Experience</button>
+                </div>
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>Position</th>
+                        <th>Organization</th>
+                        <th>Dates</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody id="experience-tbody"></tbody>
+                  </table>
+                </div>
+                <p id="experience-admin-empty" class="empty-note" hidden>No experience entries added yet.</p>
+              </div>
+            </div>
+          </section>
+
+          <!-- 3. Projects Panel -->
+          <section class="panel" id="panel-projects" data-panel="projects" hidden>
+            <div class="panel-card">
+              <div class="card-header-row">
+                <div>
+                  <h2 class="card-title">Projects</h2>
+                  <p class="field-hint">Only projects set to Published appear publicly.</p>
+                </div>
+                <button type="button" id="add-project-btn" class="btn btn-primary btn-sm">Add Project</button>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Order</th>
+                      <th>Project</th>
+                      <th>Visibility</th>
+                      <th>Featured</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody id="projects-tbody"></tbody>
+                </table>
+              </div>
+              <p id="projects-admin-empty" class="empty-note" hidden>No projects yet. Click Add Project to publish work.</p>
+            </div>
+          </section>
+
+          <!-- 4. Memories Panel -->
+          <section class="panel" id="panel-memories" data-panel="memories" hidden>
+            <div class="panel-card form-stack">
+              <div class="card-header-row">
+                <h2 class="card-title">Memory Categories</h2>
+                <div class="inline-form">
+                  <input type="text" id="new-memory-category-input" class="form-input" placeholder="New category" />
+                  <button type="button" id="add-memory-category-btn" class="btn btn-secondary btn-sm">Add Category</button>
+                </div>
+              </div>
+              <div id="memory-categories-list" class="category-list"></div>
+            </div>
+
+            <div class="panel-card" id="memories-list-card">
+              <div class="card-header-row">
+                <div>
+                  <h2 class="card-title">Memories Feed</h2>
+                  <p class="field-hint">Drafts are strictly isolated from public pages and APIs.</p>
+                </div>
+                <div class="table-actions">
+                  <button type="button" class="btn btn-secondary btn-sm is-active" data-mem-filter="all">All</button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-mem-filter="published">Published</button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-mem-filter="draft">Drafts</button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-mem-filter="featured">Featured</button>
+                  <button type="button" id="add-memory-btn" class="btn btn-primary btn-sm">New Memory</button>
+                </div>
+              </div>
+
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Order</th>
+                      <th>Memory</th>
+                      <th>Status</th>
+                      <th>Featured</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody id="memories-tbody"></tbody>
+                </table>
+              </div>
+              <p id="memories-admin-empty" class="empty-note" hidden>No memories created yet.</p>
+            </div>
+
+            <div class="panel-card form-stack" id="memory-composer-card" hidden>
+              <div class="card-header-row">
+                <h2 class="card-title" id="mem-composer-heading">Compose New Memory</h2>
+                <button type="button" id="mem-cancel-btn" class="btn btn-secondary btn-sm">Back to List</button>
+              </div>
+
+              <div class="subsection">
+                <div class="card-header-row">
+                  <h3 class="subsection-title">Photographs (JPEG, PNG, WebP)</h3>
+                  <div class="table-actions">
+                    <button type="button" id="mem-add-photos-btn" class="btn btn-primary btn-sm">Upload Photos</button>
+                    <button type="button" id="mem-add-path-btn" class="btn btn-secondary btn-sm">Add Existing Path</button>
+                  </div>
+                </div>
+                <input type="file" id="mem-images-file" accept="image/jpeg,image/png,image/webp" multiple hidden />
+                <input type="file" id="mem-replace-file" accept="image/jpeg,image/png,image/webp" hidden />
+
+                <div id="mem-images-preview-grid" class="mem-images-grid"></div>
+                <p id="mem-images-empty" class="empty-note">Upload photos or add existing paths to attach them.</p>
+              </div>
+
+              <div class="form-grid-2">
+                <div class="form-row">
+                  <label for="mem-title" class="form-label">Memory Title</label>
+                  <input type="text" id="mem-title" class="form-input" placeholder="e.g., Campus Surveying Lab" />
+                </div>
+                <div class="form-row">
+                  <label for="mem-date" class="form-label">Memory Date</label>
+                  <input type="date" id="mem-date" class="form-input" />
+                </div>
+                <div class="form-row">
+                  <label for="mem-location" class="form-label">Location</label>
+                  <input type="text" id="mem-location" class="form-input" placeholder="e.g., West Bengal, India" />
+                </div>
+                <div class="form-row">
+                  <label for="mem-category" class="form-label">Category</label>
+                  <select id="mem-category" class="form-input"></select>
+                </div>
+              </div>
+
+              <div class="form-row">
+                <label for="mem-caption" class="form-label">Caption *</label>
+                <textarea id="mem-caption" rows="4" class="form-textarea" required></textarea>
+              </div>
+
+              <div class="form-grid-2">
+                <div class="form-row">
+                  <label for="mem-tags" class="form-label">Tags (comma-separated)</label>
+                  <input type="text" id="mem-tags" class="form-input" placeholder="engineering, field, learning" />
+                </div>
+                <div class="form-row">
+                  <label for="mem-alt" class="form-label">Default Alt Text</label>
+                  <input type="text" id="mem-alt" class="form-input" />
+                </div>
+              </div>
+
+              <label class="checkbox-row">
+                <input type="checkbox" id="mem-featured" />
+                <span>Feature on homepage showcase</span>
+              </label>
+
+              <div class="mem-composer-actions">
+                <button type="button" id="mem-preview-btn" class="btn btn-secondary">Preview</button>
+                <button type="button" id="mem-save-draft-btn" class="btn btn-secondary">Save as Draft</button>
+                <button type="button" id="mem-publish-btn" class="btn btn-primary">Publish Memory</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- 5. Journal Panel -->
+          <section class="panel" id="panel-journal" data-panel="journal" hidden>
+            <div class="panel-card form-stack">
+              <div class="card-header-row">
+                <h2 class="card-title">Journal Categories</h2>
+                <div class="inline-form">
+                  <input type="text" id="new-journal-category-input" class="form-input" placeholder="New category" />
+                  <button type="button" id="add-journal-category-btn" class="btn btn-secondary btn-sm">Add Category</button>
+                </div>
+              </div>
+              <div id="journal-categories-list" class="category-list"></div>
+            </div>
+
+            <div class="panel-card" id="journal-list-card">
+              <div class="card-header-row">
+                <div>
+                  <h2 class="card-title">Journal Articles</h2>
+                  <p class="field-hint">Published articles appear on the homepage and <code>/journal/</code>.</p>
+                </div>
+                <div class="table-actions">
+                  <button type="button" class="btn btn-secondary btn-sm is-active" data-journal-filter="all">All</button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-journal-filter="published">Published</button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-journal-filter="draft">Drafts</button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-journal-filter="featured">Featured</button>
+                  <button type="button" id="add-journal-btn" class="btn btn-primary btn-sm">Write Entry</button>
+                </div>
+              </div>
+
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Order</th>
+                      <th>Article</th>
+                      <th>Status</th>
+                      <th>Featured</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody id="journal-tbody"></tbody>
+                </table>
+              </div>
+              <p id="journal-admin-empty" class="empty-note" hidden>No journal articles yet.</p>
+            </div>
+
+            <div class="panel-card form-stack" id="journal-composer-card" hidden>
+              <div class="card-header-row">
+                <h2 class="card-title" id="journal-composer-heading">Compose Journal Article</h2>
+                <button type="button" id="journal-cancel-btn" class="btn btn-secondary btn-sm">Back to List</button>
+              </div>
+
+              <div class="form-grid-2">
+                <div class="form-row">
+                  <label for="journal-title-input" class="form-label">Article Title *</label>
+                  <input type="text" id="journal-title-input" class="form-input" required />
+                </div>
+                <div class="form-row">
+                  <label for="journal-slug-input" class="form-label">URL Slug</label>
+                  <input type="text" id="journal-slug-input" class="form-input" placeholder="auto-generated-from-title" />
+                </div>
+                <div class="form-row">
+                  <label for="journal-category-input" class="form-label">Category</label>
+                  <select id="journal-category-input" class="form-input"></select>
+                </div>
+                <div class="form-row">
+                  <label for="journal-date-input" class="form-label">Publish Date</label>
+                  <input type="date" id="journal-date-input" class="form-input" />
+                </div>
+              </div>
+
+              <div class="form-row">
+                <label for="journal-cover-input" class="form-label">Cover Image Path / URL</label>
+                <div class="inline-form">
+                  <input type="text" id="journal-cover-input" class="form-input" placeholder="./assets/images/journal/cyber-journal.jpg" />
+                  <button type="button" id="journal-cover-upload-btn" class="btn btn-secondary btn-sm">Upload Cover</button>
+                </div>
+                <input type="file" id="journal-cover-file" accept="image/jpeg,image/png,image/webp" hidden />
+                <img id="journal-cover-preview" alt="Journal cover preview" class="dp-logo-thumb" hidden />
+              </div>
+
+              <div class="form-row">
+                <label for="journal-excerpt-input" class="form-label">Short Excerpt</label>
+                <textarea id="journal-excerpt-input" rows="2" class="form-textarea" placeholder="One or two sentences summarizing this note..."></textarea>
+              </div>
+
+              <div class="form-row">
+                <label for="journal-content-input" class="form-label">Article Body (supports ## headings, - bullets, ``` code blocks) *</label>
+                <textarea id="journal-content-input" rows="10" class="form-textarea" required></textarea>
+              </div>
+
+              <div class="form-row">
+                <label for="journal-tags-input" class="form-label">Tags (comma-separated)</label>
+                <input type="text" id="journal-tags-input" class="form-input" placeholder="systems, python, civil" />
+              </div>
+
+              <label class="checkbox-row">
+                <input type="checkbox" id="journal-featured-input" />
+                <span>Feature on homepage Journal preview</span>
+              </label>
+
+              <div class="mem-composer-actions">
+                <button type="button" id="journal-preview-btn" class="btn btn-secondary">Preview Article</button>
+                <button type="button" id="journal-save-draft-btn" class="btn btn-secondary">Save as Draft</button>
+                <button type="button" id="journal-publish-btn" class="btn btn-primary">Publish Article</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- 6. Digital Presence Panel -->
+          <section class="panel" id="panel-digital-presence" data-panel="digital-presence" hidden>
+            <div class="panel-card form-stack">
+              <div class="card-header-row">
+                <h2 class="card-title">Platform Categories</h2>
+                <div class="inline-form">
+                  <input type="text" id="dp-new-category-input" class="form-input" placeholder="New category" />
+                  <button type="button" id="dp-add-category-btn" class="btn btn-secondary btn-sm">Add Category</button>
+                </div>
+              </div>
+              <div id="dp-categories-list" class="category-list"></div>
+            </div>
+
+            <div class="panel-card" id="dp-list-card">
+              <div class="card-header-row">
+                <h2 class="card-title">Connected Websites &amp; Platforms</h2>
+                <button type="button" id="add-dp-btn" class="btn btn-primary btn-sm">Add Platform</button>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Order</th>
+                      <th>Platform / Website</th>
+                      <th>Visibility</th>
+                      <th>Featured</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody id="dp-tbody"></tbody>
+                </table>
+              </div>
+              <p id="dp-admin-empty" class="empty-note" hidden>No online platforms added yet.</p>
+            </div>
+
+            <div class="panel-card form-stack" id="dp-composer-card" hidden>
+              <div class="card-header-row">
+                <h2 class="card-title" id="dp-composer-heading">Add Digital Platform</h2>
+                <button type="button" id="dp-cancel-btn" class="btn btn-secondary btn-sm">Back to List</button>
+              </div>
+
+              <form id="dp-composer-form" class="form-stack" novalidate>
+                <div class="form-grid-2">
+                  <div class="form-row">
+                    <label for="dp-name" class="form-label">Platform Name *</label>
+                    <input type="text" id="dp-name" class="form-input" required />
+                  </div>
+                  <div class="form-row">
+                    <label for="dp-display-title" class="form-label">Display Title</label>
+                    <input type="text" id="dp-display-title" class="form-input" />
+                  </div>
+                  <div class="form-row">
+                    <label for="dp-url" class="form-label">Website URL *</label>
+                    <input type="url" id="dp-url" class="form-input" placeholder="https://..." required />
+                  </div>
+                  <div class="form-row">
+                    <label for="dp-category" class="form-label">Category</label>
+                    <select id="dp-category" class="form-input"></select>
+                  </div>
+                </div>
+
+                <div class="form-grid-2">
+                  <div class="form-row">
+                    <label for="dp-icon" class="form-label">Built-in Platform Icon</label>
+                    <select id="dp-icon" class="form-input"></select>
+                  </div>
+                  <div class="form-row">
+                    <label for="dp-logo-url" class="form-label">Custom Logo Path / Upload</label>
+                    <div class="inline-form">
+                      <input type="text" id="dp-logo-url" class="form-input" placeholder="./assets/images/platforms/logo.png" />
+                      <button type="button" id="dp-logo-upload-btn" class="btn btn-secondary btn-sm">Upload Logo</button>
+                      <button type="button" id="dp-logo-clear-btn" class="btn btn-ghost btn-sm" hidden>Clear</button>
+                    </div>
+                    <input type="file" id="dp-logo-file" accept="image/jpeg,image/png,image/webp" hidden />
+                  </div>
+                </div>
+
+                <img id="dp-logo-preview" alt="Custom platform logo preview" class="dp-logo-thumb" hidden />
+
+                <div class="form-row">
+                  <label for="dp-description" class="form-label">Description</label>
+                  <textarea id="dp-description" rows="2" class="form-textarea"></textarea>
+                </div>
+
+                <div class="form-grid-2">
+                  <label class="checkbox-row">
+                    <input type="checkbox" id="dp-visible" checked />
+                    <span>Visible publicly</span>
+                  </label>
+                  <label class="checkbox-row">
+                    <input type="checkbox" id="dp-featured" />
+                    <span>Feature first</span>
+                  </label>
+                </div>
+
+                <div class="subsection">
+                  <h3 class="subsection-title">Public Appearance Preview</h3>
+                  <div id="dp-live-preview" class="preview-card"></div>
+                </div>
+
+                <div class="form-footer-actions">
+                  <button type="submit" class="btn btn-primary">Save Platform</button>
+                </div>
+              </form>
+            </div>
+          </section>
+
+          <!-- 7. Education Panel -->
+          <section class="panel" id="panel-education" data-panel="education" hidden>
+            <div class="panel-card">
+              <div class="card-header-row">
+                <h2 class="card-title">Education</h2>
+                <button type="button" id="add-education-btn" class="btn btn-primary btn-sm">Add Education</button>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Qualification</th>
+                      <th>Institution</th>
+                      <th>Years</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody id="education-tbody"></tbody>
+                </table>
+              </div>
+              <p id="education-admin-empty" class="empty-note" hidden>No education entries added yet.</p>
+            </div>
+          </section>
+
+          <!-- 8. Achievements Panel -->
+          <section class="panel" id="panel-achievements" data-panel="achievements" hidden>
+            <div class="panel-card">
+              <div class="card-header-row">
+                <h2 class="card-title">Achievements &amp; Certificates</h2>
+                <button type="button" id="add-achievement-btn" class="btn btn-primary btn-sm">Add Achievement</button>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Title</th>
+                      <th>Issuer</th>
+                      <th>Date</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody id="achievements-tbody"></tbody>
+                </table>
+              </div>
+              <p id="achievements-admin-empty" class="empty-note" hidden>No achievements added yet.</p>
+            </div>
+          </section>
+
+          <!-- 9. Contact Settings Panel -->
+          <section class="panel" id="panel-contact" data-panel="contact" hidden>
+            <div class="panel-grid-2">
+              <form id="contact-settings-form" class="panel-card form-stack" novalidate>
+                <div class="card-header-row">
+                  <h2 class="card-title">Contact &amp; Formspree Settings</h2>
+                  <button type="submit" class="btn btn-primary btn-sm">Save Contact Settings</button>
+                </div>
+
+                <label class="checkbox-row">
+                  <input type="checkbox" id="cset-enabled" name="enabled" />
+                  <span>Enable public contact form submissions</span>
+                </label>
+
+                <div class="form-row">
+                  <label for="cset-endpoint" class="form-label">Formspree Form Endpoint</label>
+                  <input type="url" id="cset-endpoint" name="formspreeEndpoint" class="form-input" placeholder="https://formspree.io/f/mvkodere" />
+                </div>
+
+                <div class="form-row">
+                  <label for="cset-email" class="form-label">Public Contact Email</label>
+                  <input type="email" id="cset-email" name="contactEmail" class="form-input" />
+                </div>
+
+                <div class="form-row">
+                  <label for="cset-success" class="form-label">Success Message</label>
+                  <textarea id="cset-success" name="successMessage" rows="2" class="form-textarea"></textarea>
+                </div>
+
+                <div class="form-row">
+                  <label for="cset-error" class="form-label">Error Fallback Message</label>
+                  <textarea id="cset-error" name="errorMessage" rows="2" class="form-textarea"></textarea>
+                </div>
+
+                <div class="form-footer-actions">
+                  <button type="submit" class="btn btn-primary">Save Contact Settings</button>
+                </div>
+              </form>
+
+              <div class="panel-card form-stack">
+                <div class="card-header-row">
+                  <h2 class="card-title">Contact State Preview</h2>
+                  <div class="table-actions">
+                    <button type="button" class="btn btn-secondary btn-sm is-active" data-preview-state="idle">Idle</button>
+                    <button type="button" class="btn btn-secondary btn-sm" data-preview-state="success">Success</button>
+                    <button type="button" class="btn btn-secondary btn-sm" data-preview-state="error">Error</button>
+                  </div>
+                </div>
+                <div id="contact-preview-box" class="preview-card"></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 10. Website Settings Panel -->
+          <section class="panel" id="panel-settings" data-panel="settings" hidden>
+            <form id="settings-form" class="panel-card form-stack">
+              <div class="card-header-row">
+                <div>
+                  <h2 class="card-title">Website Settings</h2>
+                  <p class="field-hint">Configure public theme, SEO metadata, section visibility, and static exports.</p>
+                </div>
+                <div class="table-actions">
+                  <button type="button" id="export-public-json-btn" class="btn btn-secondary btn-sm">Download Public JSON</button>
+                  <button type="submit" class="btn btn-primary btn-sm">Save Settings</button>
+                </div>
+              </div>
+
+              <div class="form-grid-2">
+                <div class="form-row">
+                  <label for="set-title" class="form-label">Website Title</label>
+                  <input type="text" id="set-title" name="siteTitle" class="form-input" required />
+                </div>
+                <div class="form-row">
+                  <label for="set-theme" class="form-label">Default Public Theme</label>
+                  <select id="set-theme" name="defaultTheme" class="form-input">
+                    <option value="dark">Cyberpunk Dark (Default)</option>
+                    <option value="light">Clean Daylight</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="form-row">
+                <label for="set-desc" class="form-label">SEO Meta Description</label>
+                <textarea id="set-desc" name="seoDescription" rows="3" class="form-textarea"></textarea>
+              </div>
+
+              <div class="form-grid-2">
+                <div class="form-row">
+                  <label for="set-favicon" class="form-label">Favicon Path / URL</label>
+                  <input type="text" id="set-favicon" name="favicon" class="form-input" />
+                </div>
+                <div class="form-row">
+                  <label for="set-footer" class="form-label">Footer Note</label>
+                  <input type="text" id="set-footer" name="footerText" class="form-input" />
+                </div>
+              </div>
+
+              <div class="subsection">
+                <h3 class="subsection-title">Public Section Visibility</h3>
+                <div class="form-grid-2">
+                  <label class="checkbox-row"><input type="checkbox" name="vis_about" /> About</label>
+                  <label class="checkbox-row"><input type="checkbox" name="vis_education" /> Education</label>
+                  <label class="checkbox-row"><input type="checkbox" name="vis_projects" /> Projects</label>
+                  <label class="checkbox-row"><input type="checkbox" name="vis_memories" /> Memories</label>
+                  <label class="checkbox-row"><input type="checkbox" name="vis_journal" /> Journal</label>
+                  <label class="checkbox-row"><input type="checkbox" name="vis_digitalPresence" /> Digital Presence</label>
+                  <label class="checkbox-row"><input type="checkbox" name="vis_skills" /> Technical Index</label>
+                  <label class="checkbox-row"><input type="checkbox" name="vis_achievements" /> Achievements</label>
+                  <label class="checkbox-row"><input type="checkbox" name="vis_experience" /> Experience</label>
+                  <label class="checkbox-row"><input type="checkbox" name="vis_contact" /> Contact</label>
+                </div>
+              </div>
+
+              <div class="form-footer-actions">
+                <button type="submit" class="btn btn-primary">Save Settings</button>
+              </div>
+            </form>
+          </section>
+
+          <!-- 11. Security & Sessions Panel -->
+          <section class="panel" id="panel-security" data-panel="security" hidden>
+            <div class="panel-card form-stack">
+              <div class="card-header-row">
+                <div>
+                  <h2 class="card-title">Security Posture &amp; Server Enforcement</h2>
+                  <p class="field-hint">Firebase Auth Google sign-in + server-side token, allowlist, CSRF, rate-limit, and HttpOnly session cookie verification.</p>
+                </div>
+                <button type="button" id="refresh-security-btn" class="btn btn-secondary btn-sm">Refresh Security Log</button>
+              </div>
+
+              <div class="overview-ledger">
+                <div class="ledger-row">
+                  <span class="ledger-label">Admin Allowlist Source</span>
+                  <span class="ledger-value" id="sec-allowlist-source">—</span>
+                </div>
+                <div class="ledger-row">
+                  <span class="ledger-label">Session Timeout</span>
+                  <span class="ledger-value" id="sec-session-ttl">60 min</span>
+                </div>
+                <div class="ledger-row">
+                  <span class="ledger-label">Active Sessions</span>
+                  <span class="ledger-value" id="sec-active-count">1</span>
+                </div>
+                <div class="ledger-row">
+                  <span class="ledger-label">Revoked Sessions</span>
+                  <span class="ledger-value" id="sec-revoked-count">0</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="panel-card form-stack">
+              <div class="card-header-row">
+                <h2 class="card-title">Active Admin Sessions</h2>
+                <button type="button" id="revoke-other-sessions-btn" class="btn btn-danger btn-sm">Revoke All Other Sessions</button>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Session ID</th>
+                      <th>Admin Email</th>
+                      <th>Issued</th>
+                      <th>Expires</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody id="sessions-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="panel-card form-stack">
+              <h2 class="card-title">Recent Security Audit Log</h2>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Timestamp</th>
+                      <th>Event</th>
+                      <th>Outcome</th>
+                      <th>Detail</th>
+                    </tr>
+                  </thead>
+                  <tbody id="security-events-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+
+    <!-- Reusable Item Builder Modal -->
+    <div id="crud-modal" class="modal-overlay" hidden>
+      <div class="modal-backdrop" id="crud-modal-backdrop"></div>
+      <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="crud-modal-title">
+        <div class="modal-header">
+          <h2 id="crud-modal-title" class="modal-title">Edit Item</h2>
+          <button type="button" id="crud-modal-close" class="icon-btn" aria-label="Close dialog">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+        <form id="crud-modal-form" class="modal-body"></form>
+      </div>
+    </div>
+
+    <!-- Confirmation Dialog -->
+    <div id="confirm-modal" class="modal-overlay" hidden>
+      <div class="modal-backdrop" id="confirm-modal-backdrop"></div>
+      <div class="modal-dialog modal-dialog-sm" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title">
+        <h2 id="confirm-title" class="modal-title">Confirm Action</h2>
+        <p id="confirm-message" class="confirm-text"></p>
+        <div class="confirm-actions">
+          <button type="button" id="confirm-cancel-btn" class="btn btn-secondary">Cancel</button>
+          <button type="button" id="confirm-ok-btn" class="btn btn-danger">Delete</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Memory Lightbox Viewer -->
+    <div class="mv-overlay" id="memory-viewer-modal" hidden>
+      <div class="mv-backdrop" id="mv-backdrop"></div>
+      <div class="mv-dialog" role="dialog" aria-modal="true" aria-labelledby="mv-title">
+        <div class="mv-topbar">
+          <span class="mv-counter" id="mv-counter">1 / 1</span>
+          <div class="mv-topbar-actions">
+            <button type="button" class="icon-btn mv-action-btn" id="mv-fullscreen" aria-label="Toggle fullscreen">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <polyline points="15 3 21 3 21 9"></polyline>
+                <polyline points="9 21 3 21 3 15"></polyline>
+                <line x1="21" y1="3" x2="14" y2="10"></line>
+                <line x1="3" y1="21" x2="10" y2="14"></line>
+              </svg>
+            </button>
+            <button type="button" class="icon-btn mv-action-btn" id="mv-close" aria-label="Close">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+              </svg>
+            </button>
+          </div>
+        </div>
+        <div class="mv-body">
+          <div class="mv-stage" id="mv-stage">
+            <button type="button" class="mv-nav-btn mv-prev" id="mv-prev" aria-label="Previous image">&lsaquo;</button>
+            <img src="" alt="" class="mv-image" id="mv-image" referrerpolicy="no-referrer" />
+            <div class="image-fallback mv-fallback" id="mv-fallback" hidden>
+              <span class="fallback-caption">Image unavailable</span>
+            </div>
+            <button type="button" class="mv-nav-btn mv-next" id="mv-next" aria-label="Next image">&rsaquo;</button>
+          </div>
+          <div class="mv-thumbs" id="mv-thumbs"></div>
+          <div class="mv-details">
+            <p class="mv-meta" id="mv-meta"></p>
+            <h3 class="mv-title" id="mv-title"></h3>
+            <p class="mv-caption" id="mv-caption"></p>
+            <p class="mv-tags" id="mv-tags" hidden></p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Journal Article Preview Modal -->
+    <div id="journal-preview-modal" class="modal-overlay" hidden>
+      <div class="modal-backdrop" id="journal-preview-backdrop"></div>
+      <div class="modal-dialog modal-dialog-lg" role="dialog" aria-modal="true" aria-labelledby="journal-preview-title">
+        <div class="modal-header">
+          <div>
+            <p class="mono-meta" id="journal-preview-meta"></p>
+            <h2 id="journal-preview-title" class="modal-title"></h2>
+          </div>
+          <button type="button" id="journal-preview-close" class="icon-btn" aria-label="Close article preview">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+        <div id="journal-preview-body" class="modal-body article-prose"></div>
+      </div>
+    </div>
+
+    <script type="module" src="./admin.js"></script>
+  </body>
+</html>

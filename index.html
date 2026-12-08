@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Personal Portfolio — Digital Identity</title>
+    <meta
+      name="description"
+      content="Personal portfolio representing a Diploma in Civil Engineering student and aspiring developer from West Bengal, India interested in Technology, Artificial Intelligence, Python, Software Development, and Entrepreneurship."
+    />
+    <meta property="og:title" content="Personal Portfolio — Digital Identity" />
+    <meta
+      property="og:description"
+      content="Personal portfolio representing a Diploma in Civil Engineering student and aspiring developer from West Bengal, India."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' https://www.gstatic.com https://apis.google.com; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://formspree.io https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; frame-src 'self' https://*.firebaseapp.com https://accounts.google.com; object-src 'none'; base-uri 'self'; form-action 'self' https://formspree.io mailto:;"
+    />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" id="site-favicon" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./assets/css/styles.css" />
+    <script src="./assets/js/theme-init.js"></script>
+  </head>
+  <body>
+    <a href="#main-content" class="skip-link">Skip to main content</a>
+
+    <!-- 3-Zone HUD Top Navigation -->
+    <header class="site-header" id="site-header">
+      <div class="container header-inner">
+        <a href="#home" class="brand-wordmark" id="nav-brand">Portfolio</a>
+
+        <nav class="primary-nav" aria-label="Primary navigation">
+          <a href="#home" class="nav-link is-active">Home</a>
+          <a href="#about" class="nav-link" data-nav="about">About</a>
+          <a href="#projects" class="nav-link" data-nav="projects">Projects</a>
+          <a href="./memories/" class="nav-link" data-nav="memories">Memories</a>
+          <a href="#journal" class="nav-link" data-nav="journal">Journal</a>
+          <a href="#digital-presence" class="nav-link" data-nav="digitalPresence">Digital Presence</a>
+        </nav>
+
+        <div class="header-actions">
+          <a href="#contact" class="btn btn-primary btn-sm desktop-cta" data-nav="contact">Contact</a>
+          <button
+            type="button"
+            class="mobile-menu-btn"
+            id="mobile-menu-toggle"
+            aria-label="Open navigation menu"
+            aria-expanded="false"
+            aria-controls="mobile-drawer"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="3" y1="6" x2="21" y2="6"></line>
+              <line x1="3" y1="12" x2="21" y2="12"></line>
+              <line x1="3" y1="18" x2="21" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Mobile Navigation Drawer -->
+    <div class="mobile-drawer" id="mobile-drawer" hidden>
+      <div class="mobile-drawer-backdrop" id="mobile-drawer-backdrop"></div>
+      <div class="mobile-drawer-panel" role="dialog" aria-modal="true" aria-label="Navigation menu">
+        <div class="mobile-drawer-header">
+          <span class="brand-wordmark" id="drawer-brand">Portfolio</span>
+          <button type="button" class="icon-btn" id="mobile-menu-close" aria-label="Close navigation menu">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+        <nav class="mobile-nav-list" aria-label="Mobile navigation">
+          <a href="#home" class="mobile-nav-link">Home</a>
+          <a href="#about" class="mobile-nav-link" data-nav="about">About</a>
+          <a href="#projects" class="mobile-nav-link" data-nav="projects">Projects</a>
+          <a href="./memories/" class="mobile-nav-link" data-nav="memories">Memories</a>
+          <a href="./journal/" class="mobile-nav-link" data-nav="journal">Journal</a>
+          <a href="#digital-presence" class="mobile-nav-link" data-nav="digitalPresence">Digital Presence</a>
+          <a href="#contact" class="mobile-nav-link" data-nav="contact">Contact</a>
+        </nav>
+        <div class="mobile-drawer-footer">
+          <button type="button" class="btn btn-secondary btn-full" id="drawer-theme-toggle">
+            Switch Surface Theme
+          </button>
+          <a href="./admin/" class="btn btn-ghost btn-full">Admin Access</a>
+        </div>
+      </div>
+    </div>
+
+    <main id="main-content">
+      <!-- 1. Home / Command Landing -->
+      <section id="home" class="hero-section">
+        <div class="container">
+          <div class="hero-utility-row">
+            <p class="hero-kicker" id="hero-kicker">West Bengal, India · Diploma in Civil Engineering</p>
+            <button
+              type="button"
+              class="theme-toggle-btn"
+              id="theme-toggle"
+              aria-label="Switch color theme"
+              aria-pressed="true"
+            >
+              <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="5"></circle>
+                <line x1="12" y1="1" x2="12" y2="3"></line>
+                <line x1="12" y1="21" x2="12" y2="23"></line>
+                <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+                <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+                <line x1="1" y1="12" x2="3" y2="12"></line>
+                <line x1="21" y1="12" x2="23" y2="12"></line>
+                <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+                <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+              </svg>
+              <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+              </svg>
+              <span id="theme-toggle-label">Light Surface</span>
+            </button>
+          </div>
+
+          <div class="hero-grid">
+            <div class="hero-content">
+              <h1 class="hero-title" id="hero-name">[YOUR NAME]</h1>
+              <p class="hero-headline" id="hero-headline">
+                Building systems where structural engineering discipline meets modern software.
+              </p>
+              <p class="hero-subtitle" id="hero-title">Student | Aspiring Developer | Technology Enthusiast</p>
+              <p class="hero-description" id="hero-intro">
+                Based in West Bengal, India. Studying Diploma in Civil Engineering while building practical foundations in Python, Artificial Intelligence, software development, and entrepreneurship.
+              </p>
+
+              <div class="hero-actions">
+                <a href="#projects" class="btn btn-primary">Explore My Work</a>
+                <a href="#contact" class="btn btn-secondary">Contact Me</a>
+              </div>
+
+              <div class="hero-social-row" id="hero-socials" aria-label="Configured external profiles" hidden></div>
+            </div>
+
+            <div class="hero-media">
+              <div class="portrait-frame hud-frame" id="hero-portrait-frame">
+                <img
+                  src="./assets/images/cyber-portrait.jpg"
+                  alt="Profile portrait"
+                  class="portrait-img"
+                  id="hero-photo"
+                  referrerpolicy="no-referrer"
+                  loading="eager"
+                />
+                <div class="image-fallback" id="hero-photo-fallback" hidden>
+                  <span class="fallback-initials" id="hero-initials">YN</span>
+                  <span class="fallback-caption">Digital Identity</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Genuine System Status Details -->
+          <div class="hero-telemetry-strip" aria-label="Portfolio status">
+            <div class="telemetry-cell">
+              <span class="telemetry-label">Base Coordinates</span>
+              <span class="telemetry-value" id="sys-location">West Bengal, India</span>
+            </div>
+            <div class="telemetry-cell">
+              <span class="telemetry-label">Focus Disciplines</span>
+              <span class="telemetry-value" id="sys-focus">Technology · AI · Python</span>
+            </div>
+            <div class="telemetry-cell">
+              <span class="telemetry-label">Published Records</span>
+              <span class="telemetry-value" id="sys-published-counts">0 Projects · 0 Memories · 0 Journal</span>
+            </div>
+            <div class="telemetry-cell">
+              <span class="telemetry-label">Data Sync</span>
+              <span class="telemetry-value" id="sys-data-source">Synchronized</span>
+            </div>
+          </div>
+
+          <!-- Hero Featured Work Quick Access -->
+          <div class="hero-featured-strip" id="hero-featured-strip" hidden>
+            <div class="hero-featured-head">
+              <p class="hero-featured-label">Featured Work</p>
+              <a href="#projects" class="text-link">All Projects &rarr;</a>
+            </div>
+            <div class="hero-featured-grid" id="hero-featured-grid"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. About & Academic Background -->
+      <section id="about" class="section section-surface" data-section="about">
+        <div class="container">
+          <div class="section-header">
+            <p class="section-kicker">01 · Identity &amp; Background</p>
+            <h2 class="section-title">About</h2>
+          </div>
+
+          <div class="about-editorial-grid">
+            <div class="about-aside">
+              <div class="workspace-frame hud-frame">
+                <img
+                  src="./assets/images/cyber-workspace.jpg"
+                  alt="Engineering and software study workstation"
+                  class="workspace-img"
+                  id="about-photo"
+                  referrerpolicy="no-referrer"
+                  loading="lazy"
+                />
+                <div class="image-fallback" id="about-photo-fallback" hidden>
+                  <span class="fallback-caption">Engineering Workspace</span>
+                </div>
+              </div>
+
+              <dl class="about-facts">
+                <div class="about-fact-row">
+                  <dt>Location</dt>
+                  <dd id="about-location">West Bengal, India</dd>
+                </div>
+                <div class="about-fact-row">
+                  <dt>Education</dt>
+                  <dd id="about-education">Diploma in Civil Engineering</dd>
+                </div>
+                <div class="about-fact-row">
+                  <dt>Interests</dt>
+                  <dd id="about-interests">Technology · Artificial Intelligence · Python · Software Development · Entrepreneurship</dd>
+                </div>
+              </dl>
+            </div>
+
+            <div class="about-main">
+              <p class="about-lead" id="about-headline">
+                Building systems where structural engineering discipline meets modern software.
+              </p>
+              <p class="about-prose" id="about-bio"></p>
+
+              <div class="about-education-block" id="education-block" data-section="education">
+                <h3 class="about-subhead">Education &amp; Academic Track</h3>
+                <div class="timeline-list" id="education-list"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. Projects -->
+      <section id="projects" class="section" data-section="projects">
+        <div class="container">
+          <div class="section-header-row">
+            <div>
+              <p class="section-kicker">02 · Builds &amp; Systems</p>
+              <h2 class="section-title">Projects</h2>
+              <p class="section-intro">Software experiments, engineering tools, and practical systems.</p>
+            </div>
+            <div class="filter-bar" id="projects-filter-bar" role="tablist" aria-label="Project filters" hidden>
+              <button type="button" class="filter-tab is-active" data-project-filter="all">All Projects</button>
+              <button type="button" class="filter-tab" data-project-filter="featured">Featured</button>
+            </div>
+          </div>
+
+          <div class="projects-showcase" id="projects-showcase"></div>
+          <p class="quiet-empty-note" id="projects-empty" hidden>
+            No published projects yet. Add projects from the Admin Dashboard to display them here.
+          </p>
+        </div>
+      </section>
+
+      <!-- 4. Memories Preview -->
+      <section id="memories" class="section section-surface" data-section="memories">
+        <div class="container">
+          <div class="section-header-row">
+            <div>
+              <p class="section-kicker">03 · Visual Archive</p>
+              <h2 class="section-title">Memories</h2>
+              <p class="section-intro">Moments from campus life, field work, and personal milestones.</p>
+            </div>
+            <a href="./memories/" class="text-link">Open Full Feed &rarr;</a>
+          </div>
+
+          <div class="memories-preview-grid" id="memories-preview-grid"></div>
+          <p class="quiet-empty-note" id="memories-preview-empty" hidden>
+            No memories published yet. Upload photographs and notes through the Admin Dashboard to populate your archive.
+          </p>
+        </div>
+      </section>
+
+      <!-- 5. Journal (Personal Writing) -->
+      <section id="journal" class="section" data-section="journal">
+        <div class="container">
+          <div class="section-header-row">
+            <div>
+              <p class="section-kicker">04 · Writing &amp; Reflections</p>
+              <h2 class="section-title">Journal</h2>
+              <p class="section-intro">Articles, technical learning logs, project updates, and personal reflections.</p>
+            </div>
+            <div style="display:flex;align-items:center;gap:1rem;flex-wrap:wrap;">
+              <div class="filter-bar" id="journal-filter-bar" role="tablist" aria-label="Journal categories" hidden></div>
+              <a href="./journal/" class="text-link">View Archive &rarr;</a>
+            </div>
+          </div>
+
+          <div class="journal-grid" id="journal-preview-grid"></div>
+          <p class="quiet-empty-note" id="journal-empty" hidden>
+            No journal articles published yet. Publish articles or learning notes from the Admin Dashboard to share them here.
+          </p>
+        </div>
+      </section>
+
+      <!-- 6. Digital Presence -->
+      <section id="digital-presence" class="section section-surface" data-section="digitalPresence">
+        <div class="container">
+          <div class="section-header-row">
+            <div>
+              <p class="section-kicker">05 · Network Nodes</p>
+              <h2 class="section-title">Digital Presence</h2>
+              <p class="section-intro">Websites, developer channels, storefronts, and external platforms.</p>
+            </div>
+            <div class="filter-bar" id="dp-filter-bar" role="tablist" aria-label="Digital platform categories" hidden></div>
+          </div>
+
+          <div class="dp-directory" id="dp-directory"></div>
+          <p class="quiet-empty-note" id="dp-empty" hidden>
+            No public platforms configured yet. Add channels, storefronts, or custom websites through the Admin Dashboard.
+          </p>
+        </div>
+      </section>
+
+      <!-- Optional Populated Sections -->
+      <section id="skills" class="section" data-section="skills" hidden>
+        <div class="container">
+          <div class="section-header-row">
+            <div>
+              <p class="section-kicker">Capabilities</p>
+              <h2 class="section-title">Technical Index</h2>
+            </div>
+            <div class="filter-bar" id="skills-filter-bar" role="tablist" aria-label="Skill categories"></div>
+          </div>
+          <div class="skills-index-grid" id="skills-grid"></div>
+        </div>
+      </section>
+
+      <section id="achievements" class="section section-surface" data-section="achievements" hidden>
+        <div class="container">
+          <div class="section-header">
+            <p class="section-kicker">Recognition</p>
+            <h2 class="section-title">Achievements &amp; Certificates</h2>
+          </div>
+          <div class="editorial-list-grid" id="achievements-grid"></div>
+        </div>
+      </section>
+
+      <section id="experience" class="section" data-section="experience" hidden>
+        <div class="container">
+          <div class="section-header">
+            <p class="section-kicker">Experience</p>
+            <h2 class="section-title">Roles &amp; Engagement</h2>
+          </div>
+          <div class="timeline-list" id="experience-list"></div>
+        </div>
+      </section>
+
+      <!-- 7. Contact -->
+      <section id="contact" class="section" data-section="contact">
+        <div class="container">
+          <div class="section-header">
+            <p class="section-kicker">06 · Direct Transmission</p>
+            <h2 class="section-title">Contact</h2>
+          </div>
+
+          <div class="contact-grid">
+            <div class="contact-info">
+              <p class="contact-lead">
+                Open to conversations around software development, Python, Artificial Intelligence, civil engineering studies, and thoughtful collaborations.
+              </p>
+
+              <dl class="contact-meta-list">
+                <div class="contact-meta-item">
+                  <dt>Direct Email</dt>
+                  <dd id="contact-email-display">[YOUR EMAIL]</dd>
+                </div>
+                <div class="contact-meta-item">
+                  <dt>Location</dt>
+                  <dd id="contact-location-display">West Bengal, India</dd>
+                </div>
+                <div class="contact-meta-item" id="contact-socials-row" hidden>
+                  <dt>Profiles</dt>
+                  <dd id="contact-socials-display"></dd>
+                </div>
+              </dl>
+            </div>
+
+            <div class="contact-form-column">
+              <p class="quiet-empty-note" id="contact-disabled-notice" hidden>
+                Direct messaging through this form is currently paused. Please reach out using the email address or websites listed here.
+              </p>
+
+              <form class="contact-form hud-frame" id="contact-form" novalidate>
+                <div class="hp-field" aria-hidden="true">
+                  <label for="contact-gotcha">Leave this field empty</label>
+                  <input
+                    type="text"
+                    id="contact-gotcha"
+                    name="_gotcha"
+                    tabindex="-1"
+                    autocomplete="off"
+                  />
+                </div>
+
+                <div class="form-row">
+                  <label for="contact-name" class="form-label">Full Name <span aria-hidden="true">*</span></label>
+                  <input
+                    type="text"
+                    id="contact-name"
+                    name="name"
+                    class="form-input"
+                    placeholder="Enter your full name"
+                    required
+                    minlength="2"
+                    maxlength="100"
+                    autocomplete="name"
+                    aria-describedby="error-contact-name"
+                  />
+                  <p class="field-error" id="error-contact-name" hidden></p>
+                </div>
+
+                <div class="form-row">
+                  <label for="contact-email" class="form-label">Email Address <span aria-hidden="true">*</span></label>
+                  <input
+                    type="email"
+                    id="contact-email"
+                    name="email"
+                    class="form-input"
+                    placeholder="you@example.com"
+                    required
+                    maxlength="160"
+                    autocomplete="email"
+                    aria-describedby="error-contact-email"
+                  />
+                  <p class="field-error" id="error-contact-email" hidden></p>
+                </div>
+
+                <div class="form-row">
+                  <label for="contact-phone" class="form-label">Phone Number <span class="label-optional">(Optional)</span></label>
+                  <input
+                    type="tel"
+                    id="contact-phone"
+                    name="phone"
+                    class="form-input"
+                    placeholder="+91 98765 43210"
+                    maxlength="25"
+                    autocomplete="tel"
+                    aria-describedby="error-contact-phone"
+                  />
+                  <p class="field-error" id="error-contact-phone" hidden></p>
+                </div>
+
+                <div class="form-row">
+                  <label for="contact-subject" class="form-label">Subject <span aria-hidden="true">*</span></label>
+                  <input
+                    type="text"
+                    id="contact-subject"
+                    name="subject"
+                    class="form-input"
+                    placeholder="Project inquiry, collaboration, or question"
+                    required
+                    minlength="2"
+                    maxlength="150"
+                    aria-describedby="error-contact-subject"
+                  />
+                  <p class="field-error" id="error-contact-subject" hidden></p>
+                </div>
+
+                <div class="form-row">
+                  <label for="contact-message" class="form-label">Message <span aria-hidden="true">*</span></label>
+                  <textarea
+                    id="contact-message"
+                    name="message"
+                    rows="5"
+                    class="form-textarea"
+                    placeholder="Write your message (minimum 10 characters)..."
+                    required
+                    minlength="10"
+                    maxlength="2000"
+                    aria-describedby="error-contact-message contact-message-count"
+                  ></textarea>
+                  <div class="field-meta-row">
+                    <p class="field-error" id="error-contact-message" hidden></p>
+                    <span class="char-count" id="contact-message-count">0 / 2000</span>
+                  </div>
+                </div>
+
+                <div class="form-feedback" id="contact-feedback" role="status" aria-live="polite" hidden></div>
+
+                <div class="contact-form-actions">
+                  <button type="submit" class="btn btn-primary" id="contact-submit-btn">Send Message</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Editorial HUD Footer -->
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div class="footer-brand-col">
+          <p class="footer-copyright" id="footer-copyright">
+            &copy; <span id="footer-year">2026</span> <span id="footer-name">[YOUR NAME]</span>.
+          </p>
+          <p class="footer-note" id="footer-note" hidden></p>
+        </div>
+
+        <nav class="footer-links" aria-label="Footer navigation">
+          <a href="#home">Home</a>
+          <a href="#about">About</a>
+          <a href="#projects">Projects</a>
+          <a href="./memories/">Memories</a>
+          <a href="./journal/">Journal</a>
+          <a href="#digital-presence">Digital Presence</a>
+          <a href="#contact">Contact</a>
+          <a href="./admin/">Admin</a>
+        </nav>
+
+        <div class="footer-socials" id="footer-socials"></div>
+      </div>
+    </footer>
+
+    <!-- Project / Certificate / Journal Reader Modal -->
+    <div class="modal-overlay" id="detail-modal" hidden>
+      <div class="modal-backdrop" id="detail-modal-backdrop"></div>
+      <div class="modal-dialog hud-frame" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+        <div class="modal-header">
+          <div>
+            <p class="modal-meta" id="modal-meta"></p>
+            <h3 class="modal-title" id="modal-title"></h3>
+          </div>
+          <button type="button" class="icon-btn" id="modal-close" aria-label="Close modal">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+        <div class="modal-body" id="modal-body"></div>
+      </div>
+    </div>
+
+    <!-- Memory Lightbox Viewer -->
+    <div class="mv-overlay" id="memory-viewer-modal" hidden>
+      <div class="mv-backdrop" id="mv-backdrop"></div>
+      <div class="mv-dialog hud-frame" role="dialog" aria-modal="true" aria-labelledby="mv-title">
+        <div class="mv-topbar">
+          <span class="mv-counter" id="mv-counter">1 / 1</span>
+          <div class="mv-topbar-actions">
+            <button type="button" class="icon-btn mv-action-btn" id="mv-fullscreen" aria-label="Toggle fullscreen view" title="Fullscreen">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="15 3 21 3 21 9"></polyline>
+                <polyline points="9 21 3 21 3 15"></polyline>
+                <line x1="21" y1="3" x2="14" y2="10"></line>
+                <line x1="3" y1="21" x2="10" y2="14"></line>
+              </svg>
+            </button>
+            <button type="button" class="icon-btn mv-action-btn" id="mv-close" aria-label="Close memory viewer" title="Close">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="mv-body">
+          <div class="mv-stage" id="mv-stage">
+            <button type="button" class="mv-nav-btn mv-prev" id="mv-prev" aria-label="Previous image">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="15 18 9 12 15 6"></polyline>
+              </svg>
+            </button>
+            <img src="" alt="" class="mv-image" id="mv-image" referrerpolicy="no-referrer" />
+            <div class="image-fallback mv-fallback" id="mv-fallback" hidden>
+              <span class="fallback-caption">Image unavailable</span>
+            </div>
+            <button type="button" class="mv-nav-btn mv-next" id="mv-next" aria-label="Next image">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="9 18 15 12 9 6"></polyline>
+              </svg>
+            </button>
+          </div>
+
+          <div class="mv-thumbs" id="mv-thumbs"></div>
+
+          <div class="mv-details">
+            <p class="mv-meta" id="mv-meta"></p>
+            <h3 class="mv-title" id="mv-title"></h3>
+            <p class="mv-caption" id="mv-caption"></p>
+            <p class="mv-tags" id="mv-tags" hidden></p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="./assets/js/app.js"></script>
+  </body>
+</html>

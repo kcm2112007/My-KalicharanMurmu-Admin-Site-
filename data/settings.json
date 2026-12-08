@@ -1,0 +1,26 @@
+{
+  "siteTitle": "Personal Portfolio — Digital Identity",
+  "seoDescription": "Personal portfolio representing a Diploma in Civil Engineering student and aspiring developer from West Bengal, India interested in Technology, Artificial Intelligence, Python, Software Development, and Entrepreneurship.",
+  "favicon": "./favicon.svg",
+  "defaultTheme": "dark",
+  "footerText": "",
+  "contact": {
+    "enabled": true,
+    "formspreeEndpoint": "https://formspree.io/f/mvkodere",
+    "successMessage": "Thank you! Your message has been sent successfully. I'll get back to you soon.",
+    "errorMessage": "Something went wrong. Please try again or contact me directly by email."
+  },
+  "sectionVisibility": {
+    "about": true,
+    "skills": true,
+    "projects": true,
+    "education": true,
+    "achievements": true,
+    "experience": true,
+    "memories": true,
+    "journal": true,
+    "digitalPresence": true,
+    "contact": true
+  },
+  "recentUpdates": []
+}

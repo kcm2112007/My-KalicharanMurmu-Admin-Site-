@@ -1,0 +1,13 @@
+[
+  {
+    "id": "edu-diploma-civil",
+    "institution": "Your Institution Name",
+    "qualification": "Diploma in Civil Engineering",
+    "specialization": "Civil Engineering",
+    "startYear": "",
+    "endYear": "",
+    "location": "West Bengal, India",
+    "details": "Edit institution name, years, and coursework notes from the Admin Dashboard.",
+    "order": 1
+  }
+]

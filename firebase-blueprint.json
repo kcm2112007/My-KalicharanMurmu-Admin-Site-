@@ -1,0 +1,338 @@
+{
+  "entities": {
+    "SitePublicDocument": {
+      "title": "SitePublicDocument",
+      "description": "Publicly readable portfolio configuration sections (profile, settings, skills, education, achievements, experience, digitalPresence) without private admin data.",
+      "type": "object",
+      "properties": {
+        "docKey": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "payload": {
+          "type": "object"
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["docKey", "payload", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "Project": {
+      "title": "Project",
+      "description": "Portfolio project showcase item with publish flag to keep unpublished drafts isolated from public reads.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "technologies": {
+          "type": "array",
+          "description": "Max 20 technology labels"
+        },
+        "liveUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "githubUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "image": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Completed", "In Progress", "Planned", "Archived"]
+        },
+        "featured": {
+          "type": "boolean"
+        },
+        "published": {
+          "type": "boolean"
+        },
+        "order": {
+          "type": "number"
+        },
+        "authorId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "name", "description", "status", "featured", "published", "order", "authorId", "createdAt", "updatedAt"]
+    },
+    "Memory": {
+      "title": "Memory",
+      "description": "Personal photo journal memory entry with strict published vs draft visibility separation.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "caption": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "images": {
+          "type": "array",
+          "description": "Max 12 images per memory"
+        },
+        "coverImage": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "memoryDate": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "publishedDate": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "location": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "tags": {
+          "type": "array",
+          "description": "Max 15 tags"
+        },
+        "featured": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["published", "draft"]
+        },
+        "altText": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "order": {
+          "type": "number"
+        },
+        "authorId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "caption", "status", "featured", "order", "authorId", "createdAt", "updatedAt"]
+    },
+    "JournalEntry": {
+      "title": "JournalEntry",
+      "description": "Long-form personal writing, engineering reflection, or article entry with draft/published isolation.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "slug": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "^[a-z0-9-]+$"
+        },
+        "excerpt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40000
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "tags": {
+          "type": "array",
+          "description": "Max 12 tags"
+        },
+        "coverImage": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "readingTime": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "publishedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "featured": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["published", "draft"]
+        },
+        "order": {
+          "type": "number"
+        },
+        "authorId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "title", "slug", "excerpt", "content", "status", "featured", "order", "authorId", "createdAt", "updatedAt"]
+    },
+    "AdminAuditEvent": {
+      "title": "AdminAuditEvent",
+      "description": "Private security audit log and active session metadata accessible strictly to authorized administrators.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "action": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "actorUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "detail": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "action", "actorUid", "createdAt"]
+    },
+    "AdminPrivateConfig": {
+      "title": "AdminPrivateConfig",
+      "description": "Private administrator configuration (private notes, security preferences) isolated from public visitors.",
+      "type": "object",
+      "properties": {
+        "docKey": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "payload": {
+          "type": "object"
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["docKey", "payload", "updatedBy", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/site_public/{docKey}": {
+      "schema": { "$ref": "#/entities/SitePublicDocument" },
+      "description": "Publicly readable portfolio documents (profile, settings, skills, education, achievements, experience, digitalPresence)."
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/Project" },
+      "description": "Projects collection; public queries strictly require published == true."
+    },
+    "/memories/{memoryId}": {
+      "schema": { "$ref": "#/entities/Memory" },
+      "description": "Personal memory feed collection; public queries strictly require status == 'published'."
+    },
+    "/journal/{postId}": {
+      "schema": { "$ref": "#/entities/JournalEntry" },
+      "description": "Personal journal articles; public queries strictly require status == 'published'."
+    },
+    "/admin_audit/{eventId}": {
+      "schema": { "$ref": "#/entities/AdminAuditEvent" },
+      "description": "Private administrator audit trail; strictly admin-only read/create."
+    },
+    "/admin_private/{docKey}": {
+      "schema": { "$ref": "#/entities/AdminPrivateConfig" },
+      "description": "Private administrator settings and workspace state; strictly admin-only."
+    }
+  }
+}

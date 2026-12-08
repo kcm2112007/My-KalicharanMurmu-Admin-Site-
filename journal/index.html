@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Journal — Writing &amp; Reflections</title>
+    <meta
+      name="description"
+      content="Articles, learning notes, project updates, and personal reflections."
+    />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' https://www.gstatic.com; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com; object-src 'none'; base-uri 'self'; form-action 'self';"
+    />
+    <link rel="icon" type="image/svg+xml" href="../favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../assets/css/styles.css" />
+    <script src="../assets/js/theme-init.js"></script>
+  </head>
+  <body>
+    <a href="#main-content" class="skip-link">Skip to main content</a>
+
+    <header class="site-header" id="site-header">
+      <div class="container header-inner">
+        <a href="../" class="brand-wordmark" id="nav-brand">Portfolio</a>
+
+        <nav class="primary-nav" aria-label="Primary navigation">
+          <a href="../" class="nav-link">Home</a>
+          <a href="../#about" class="nav-link" data-nav="about">About</a>
+          <a href="../#projects" class="nav-link" data-nav="projects">Projects</a>
+          <a href="../memories/" class="nav-link" data-nav="memories">Memories</a>
+          <a href="./" class="nav-link is-active" aria-current="page" data-nav="journal">Journal</a>
+          <a href="../#digital-presence" class="nav-link" data-nav="digitalPresence">Digital Presence</a>
+        </nav>
+
+        <div class="header-actions">
+          <a href="../#contact" class="btn btn-primary btn-sm desktop-cta" data-nav="contact">Contact</a>
+          <button
+            type="button"
+            class="mobile-menu-btn"
+            id="mobile-menu-toggle"
+            aria-label="Open navigation menu"
+            aria-expanded="false"
+            aria-controls="mobile-drawer"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="3" y1="6" x2="21" y2="6"></line>
+              <line x1="3" y1="12" x2="21" y2="12"></line>
+              <line x1="3" y1="18" x2="21" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <div class="mobile-drawer" id="mobile-drawer" hidden>
+      <div class="mobile-drawer-backdrop" id="mobile-drawer-backdrop"></div>
+      <div class="mobile-drawer-panel" role="dialog" aria-modal="true" aria-label="Navigation menu">
+        <div class="mobile-drawer-header">
+          <span class="brand-wordmark" id="drawer-brand">Portfolio</span>
+          <button type="button" class="icon-btn" id="mobile-menu-close" aria-label="Close navigation menu">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+        <nav class="mobile-nav-list" aria-label="Mobile navigation">
+          <a href="../" class="mobile-nav-link">Home</a>
+          <a href="../#about" class="mobile-nav-link">About</a>
+          <a href="../#projects" class="mobile-nav-link">Projects</a>
+          <a href="../memories/" class="mobile-nav-link">Memories</a>
+          <a href="./" class="mobile-nav-link">Journal</a>
+          <a href="../#digital-presence" class="mobile-nav-link">Digital Presence</a>
+          <a href="../#contact" class="mobile-nav-link">Contact</a>
+        </nav>
+        <div class="mobile-drawer-footer">
+          <button type="button" class="btn btn-secondary btn-full" id="drawer-theme-toggle">Switch Surface Theme</button>
+          <a href="../admin/" class="btn btn-ghost btn-full">Admin Access</a>
+        </div>
+      </div>
+    </div>
+
+    <main id="main-content">
+      <section class="memories-page-hero">
+        <div class="container">
+          <div class="hero-utility-row">
+            <a href="../" class="text-link">&larr; Back to Portfolio</a>
+            <button type="button" class="theme-toggle-btn" id="theme-toggle" aria-label="Switch color theme" aria-pressed="true">
+              <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <circle cx="12" cy="12" r="5"></circle>
+                <line x1="12" y1="1" x2="12" y2="3"></line>
+                <line x1="12" y1="21" x2="12" y2="23"></line>
+                <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+                <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+                <line x1="1" y1="12" x2="3" y2="12"></line>
+                <line x1="21" y1="12" x2="23" y2="12"></line>
+                <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+                <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+              </svg>
+              <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+              </svg>
+              <span id="theme-toggle-label">Light Surface</span>
+            </button>
+          </div>
+
+          <div class="memories-hero-header">
+            <p class="section-kicker">Writing &amp; Reflections</p>
+            <h1 class="memories-page-title">Journal</h1>
+            <p class="memories-page-intro">
+              Essays, learning notes, project logs, and personal reflections across software development, AI, and engineering.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="container">
+          <div class="memories-toolbar">
+            <div class="memories-controls-row">
+              <div class="memories-search-wrap">
+                <label for="journal-search" class="sr-only">Search journal entries</label>
+                <input
+                  type="search"
+                  id="journal-search"
+                  class="form-input"
+                  placeholder="Search articles, topics, or tags..."
+                  autocomplete="off"
+                />
+              </div>
+            </div>
+
+            <div class="memories-cat-row">
+              <div class="filter-bar" id="journal-category-bar" role="tablist" aria-label="Journal categories"></div>
+              <p class="memories-count" id="journal-count">0 published entries</p>
+            </div>
+          </div>
+
+          <div class="journal-grid" id="journal-archive-grid"></div>
+
+          <div class="empty-state" id="journal-empty" hidden>
+            <p class="empty-title">No journal entries published yet</p>
+            <p class="empty-copy">
+              Articles and technical reflections published from the Admin Dashboard will appear here.
+            </p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div class="footer-brand-col">
+          <p class="footer-copyright">
+            &copy; <span id="footer-year">2026</span> <span id="footer-name">[YOUR NAME]</span>.
+          </p>
+          <p class="footer-note" id="footer-note" hidden></p>
+        </div>
+
+        <nav class="footer-links" aria-label="Footer navigation">
+          <a href="../">Home</a>
+          <a href="../#about">About</a>
+          <a href="../#projects">Projects</a>
+          <a href="../memories/">Memories</a>
+          <a href="./">Journal</a>
+          <a href="../#digital-presence">Digital Presence</a>
+          <a href="../#contact">Contact</a>
+          <a href="../admin/">Admin</a>
+        </nav>
+      </div>
+    </footer>
+
+    <!-- Journal Article Reader Modal -->
+    <div class="modal-overlay" id="detail-modal" hidden>
+      <div class="modal-backdrop" id="detail-modal-backdrop"></div>
+      <div class="modal-dialog hud-frame" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+        <div class="modal-header">
+          <div>
+            <p class="modal-meta" id="modal-meta"></p>
+            <h3 class="modal-title" id="modal-title"></h3>
+          </div>
+          <button type="button" class="icon-btn" id="modal-close" aria-label="Close reader">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+        <div class="modal-body" id="modal-body"></div>
+      </div>
+    </div>
+
+    <script type="module" src="../assets/js/journalPage.js"></script>
+  </body>
+</html>

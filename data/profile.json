@@ -1,0 +1,43 @@
+{
+  "name": "[YOUR NAME]",
+  "title": "Student | Aspiring Developer | Technology Enthusiast",
+  "typingRoles": [
+    "Aspiring Developer",
+    "Technology Enthusiast",
+    "Civil Engineering Student",
+    "Python & AI Learner"
+  ],
+  "location": "West Bengal, India",
+  "email": "[YOUR EMAIL]",
+  "github": "[YOUR GITHUB PROFILE]",
+  "photo": "./assets/images/cyber-portrait.jpg",
+  "aboutImage": "./assets/images/cyber-workspace.jpg",
+  "headline": "Building systems where structural engineering discipline meets modern software.",
+  "shortIntro": "Based in West Bengal, India. Studying Diploma in Civil Engineering while building practical foundations in Python, Artificial Intelligence, software development, and entrepreneurship.",
+  "bio": "I am a Diploma in Civil Engineering student from West Bengal, India, focused on technology, artificial intelligence, Python, software development, and entrepreneurship. This digital portfolio serves as a living archive of my technical builds, academic journey, photographs, and reflections.",
+  "interests": [
+    "Technology",
+    "Artificial Intelligence",
+    "Python",
+    "Software Development",
+    "Entrepreneurship"
+  ],
+  "socialLinks": [
+    {
+      "id": "github",
+      "label": "GitHub",
+      "url": ""
+    },
+    {
+      "id": "linkedin",
+      "label": "LinkedIn",
+      "url": ""
+    },
+    {
+      "id": "x",
+      "label": "X",
+      "url": ""
+    }
+  ],
+  "updatedAt": "2026-12-08T00:00:00Z"
+}
