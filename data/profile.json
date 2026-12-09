@@ -9,7 +9,6 @@
   ],
   "location": "West Bengal, India",
   "email": "[YOUR EMAIL]",
-  "github": "[YOUR GITHUB PROFILE]",
   "photo": "./assets/images/cyber-portrait.jpg",
   "aboutImage": "./assets/images/cyber-workspace.jpg",
   "headline": "Building systems where structural engineering discipline meets modern software.",
@@ -23,11 +22,6 @@
     "Entrepreneurship"
   ],
   "socialLinks": [
-    {
-      "id": "github",
-      "label": "GitHub",
-      "url": ""
-    },
     {
       "id": "linkedin",
       "label": "LinkedIn",

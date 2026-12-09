@@ -124,15 +124,6 @@ export function setupDetailModal(rootPrefix = '.') {
       live.textContent = 'Open Live Website';
       linksRow.appendChild(live);
     }
-    if (isSafeHttpOrRelativeUrl(project.githubUrl)) {
-      const gh = document.createElement('a');
-      gh.href = project.githubUrl;
-      gh.target = '_blank';
-      gh.rel = 'noopener noreferrer';
-      gh.className = 'btn btn-secondary';
-      gh.textContent = 'View GitHub Repository';
-      linksRow.appendChild(gh);
-    }
     if (linksRow.childElementCount > 0) {
       modalBody.appendChild(linksRow);
     }

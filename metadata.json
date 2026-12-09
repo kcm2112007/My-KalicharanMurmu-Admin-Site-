@@ -1,6 +1,6 @@
 {
   "name": "Personal Portfolio & Admin CMS",
-  "description": "Zero-build HTML5, CSS3, and Vanilla JS personal portfolio website with a private GitHub-authenticated admin dashboard and Cloudflare Worker API.",
+  "description": "Personal portfolio website with a cyberpunk design and private Email + Password admin control system.",
   "requestFramePermissions": [],
   "majorCapabilities": []
 }

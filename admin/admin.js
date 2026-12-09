@@ -1,29 +1,22 @@
 import { FORMSPREE_CONFIG, isValidFormspreeEndpoint } from '../assets/js/config.js';
 import { loadPortfolioData, resolveAssetUrl } from '../assets/js/dataService.js';
 import { getVisibleDigitalPlatforms } from '../assets/js/digitalPresenceService.js';
-import {
-  getFirebaseContext,
-  loadAdminFirestoreBundle,
-  signOutFirebase,
-  subscribeAuthState,
-} from '../assets/js/firebaseClient.js';
 import { renderArticleContentInto } from '../assets/js/journalService.js';
 import { initMemoryViewer } from '../assets/js/memoryViewer.js';
 import {
-  checkServerSession,
-  clearRecaptchaWidget,
-  confirmAdminPhoneOtp,
-  deleteAdminDocument,
+  changeAdminPassword,
+  checkAuthStatus,
+  confirmPasswordReset,
   downloadTextFile,
   fetchSecurityOverview,
+  loadAdminWorkspace,
+  loginWithEmailPassword,
   logoutAdmin,
+  requestPasswordReset,
   revokeAdminSession,
-  saveAdminDocument,
-  sendAdminPhoneOtp,
-  signInAdminWithGoogle,
+  setupAdminPassword,
   syncLocalPublicJson,
   uploadAdminImage,
-  verifyStaticFirestoreAdminAccess,
 } from './adminApiClient.js';
 import { createDigitalPresenceManager } from './digitalPresenceManager.js';
 import { createJournalManager } from './journalManager.js';
@@ -48,15 +41,14 @@ let memoryManager = null;
 let journalManager = null;
 let digitalPresenceManager = null;
 let viewerInstance = null;
-let isInteractiveSignIn = false;
-let pendingOtpConfirmation = null;
-let pendingOtpPhone = '';
-let otpResendTimer = null;
 
 const state = {
   authenticated: false,
-  adminUser: null,
-  firestoreDocIds: new Set(),
+  setupRequired: false,
+  passwordSource: 'none',
+  passwordResetEmailConfigured: false,
+  pendingResetToken: '',
+  adminSession: null,
   security: null,
   data: {
     profile: {},
@@ -106,11 +98,69 @@ function setAuthStatus(message, mode = 'info') {
   banner.className = `auth-status-banner is-${mode}`;
 }
 
-function showAuthGate(statusMessage = '', statusMode = 'info') {
+function resetSensitiveAuthInputs() {
+  [
+    'setup-password-input',
+    'setup-confirm-input',
+    'login-password-input',
+    'reset-password-input',
+    'reset-confirm-input',
+  ].forEach((id) => {
+    const inp = document.getElementById(id);
+    if (inp) {
+      inp.value = '';
+      inp.type = 'password';
+    }
+  });
+  document.querySelectorAll('[data-toggle-password]').forEach((btn) => {
+    btn.setAttribute('aria-pressed', 'false');
+    btn.setAttribute('aria-label', 'Show password');
+    btn.textContent = 'Show';
+  });
+}
+
+function showAuthGate(statusMessage = '', statusMode = 'info', { view = 'login' } = {}) {
   state.authenticated = false;
-  state.adminUser = null;
+  state.adminSession = null;
   document.getElementById('admin-app')?.setAttribute('hidden', '');
   document.getElementById('auth-gate')?.removeAttribute('hidden');
+
+  const views = {
+    loading: document.getElementById('auth-loading-note'),
+    config_required: document.getElementById('auth-config-panel'),
+    setup: document.getElementById('auth-setup-panel'),
+    login: document.getElementById('auth-login-panel'),
+    forgot: document.getElementById('auth-forgot-panel'),
+    reset: document.getElementById('auth-reset-panel'),
+  };
+
+  Object.entries(views).forEach(([key, el]) => {
+    if (el) el.hidden = key !== view;
+  });
+
+  const eyebrow = document.getElementById('auth-eyebrow-label');
+  const subtitle = document.getElementById('auth-subtitle-label');
+  if (eyebrow) {
+    if (view === 'config_required') eyebrow.textContent = 'ADMIN ACCESS // CONFIG REQUIRED';
+    else if (view === 'setup') eyebrow.textContent = 'ADMIN ACCESS // FIRST SETUP';
+    else if (view === 'forgot') eyebrow.textContent = 'ADMIN ACCESS // RECOVERY';
+    else if (view === 'reset') eyebrow.textContent = 'ADMIN ACCESS // PASSWORD RESET';
+    else eyebrow.textContent = 'ADMIN ACCESS // AUTH';
+  }
+  if (subtitle) {
+    if (view === 'config_required') subtitle.textContent = 'SERVER CONFIGURATION INCOMPLETE';
+    else if (view === 'setup') subtitle.textContent = 'CLAIM ADMINISTRATOR PASSWORD';
+    else if (view === 'forgot') subtitle.textContent = 'VERIFIED EMAIL PASSWORD RESET';
+    else if (view === 'reset') subtitle.textContent = 'SET NEW ADMINISTRATOR PASSWORD';
+    else subtitle.textContent = 'ADMINISTRATOR SIGN IN';
+  }
+
+  const forgotWarning = document.getElementById('forgot-config-warning');
+  if (forgotWarning) {
+    forgotWarning.hidden = view !== 'forgot' || state.passwordResetEmailConfigured;
+  }
+
+  resetSensitiveAuthInputs();
   setAuthStatus(statusMessage, statusMode);
 }
 
@@ -120,12 +170,11 @@ function showDashboardShell() {
   document.getElementById('admin-app')?.removeAttribute('hidden');
   const emailEl = document.getElementById('sidebar-admin-email');
   const roleEl = document.getElementById('sidebar-admin-role');
-  const isPhoneAuth = Boolean(state.adminUser?.phoneNumber && !state.adminUser?.email);
   if (roleEl) {
-    roleEl.textContent = isPhoneAuth ? 'Verified Mobile OTP' : 'Verified Google Admin';
+    roleEl.textContent = 'Verified Admin Session';
   }
   if (emailEl) {
-    emailEl.textContent = state.adminUser?.email || state.adminUser?.phoneNumber || 'Verified Admin';
+    emailEl.textContent = state.adminSession?.email || 'Portfolio Owner';
   }
 }
 
@@ -164,136 +213,41 @@ function confirmAction(message, title = 'Confirm Action') {
   });
 }
 
-async function logAdminAudit(action, detail) {
-  try {
-    const uid = state.adminUser?.uid;
-    if (!uid) return;
-    const id = `evt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-    await saveAdminDocument(
-      'admin_audit',
-      id,
-      {
-        id,
-        action: String(action).slice(0, 80),
-        actorUid: uid,
-        detail: String(detail).slice(0, 500),
-      },
-      { isCreate: true }
-    );
-  } catch {
-    // Audit write is best-effort alongside primary server security log
-  }
-}
-
-async function persistSiteDoc(docKey, localFileName, payload, syncDataOverride = null) {
-  const docKeyId = `${docKey}`;
-  const trackingKey = `site_public/${docKeyId}`;
-  const isCreate = !state.firestoreDocIds.has(trackingKey);
-
-  await saveAdminDocument(
-    'site_public',
-    docKeyId,
-    {
-      docKey: docKeyId,
-      payload,
-      updatedBy: state.adminUser?.uid || '',
-    },
-    { isCreate }
-  );
-  state.firestoreDocIds.add(trackingKey);
-
+async function persistSiteDoc(_docKey, localFileName, payload, syncDataOverride = null) {
   if (localFileName) {
     await syncLocalPublicJson(localFileName, syncDataOverride ?? payload);
   }
-  await logAdminAudit(`update_${docKeyId}`, `Updated ${docKeyId}`);
 }
 
-async function saveCollectionEntry(collection, entry, localSyncFile, localData) {
-  const trackingKey = `${collection}/${entry.id}`;
-  const isCreate = !state.firestoreDocIds.has(trackingKey);
-  let firestorePayload = {
-    ...entry,
-    authorId: state.adminUser?.uid || '',
-  };
-
-  if (collection === 'memories') {
-    const { publishedAt, ...rest } = firestorePayload;
-    firestorePayload = {
-      ...rest,
-      publishedDate: rest.publishedDate || publishedAt || '',
-    };
-  } else if (collection === 'projects') {
-    firestorePayload = {
-      ...firestorePayload,
-      published: firestorePayload.published !== false,
-    };
-  }
-
-  await saveAdminDocument(collection, entry.id, firestorePayload, { isCreate });
-  state.firestoreDocIds.add(trackingKey);
-
+async function saveCollectionEntry(_collection, _entry, localSyncFile, localData) {
   if (localSyncFile) {
     await syncLocalPublicJson(localSyncFile, localData);
   }
-  await logAdminAudit(`save_${collection}`, `Saved ${collection}/${entry.id}`);
 }
 
-async function deleteCollectionEntry(collection, docId, localSyncFile, localData) {
-  const trackingKey = `${collection}/${docId}`;
-  if (state.firestoreDocIds.has(trackingKey)) {
-    await deleteAdminDocument(collection, docId);
-    state.firestoreDocIds.delete(trackingKey);
-  }
+async function deleteCollectionEntry(_collection, _docId, localSyncFile, localData) {
   if (localSyncFile) {
     await syncLocalPublicJson(localSyncFile, localData);
   }
-  await logAdminAudit(`delete_${collection}`, `Deleted ${collection}/${docId}`);
 }
 
 async function loadAllWorkspaceData({ showNotice = true } = {}) {
-  const [baseline, remote] = await Promise.all([
+  const [baseline, workspace] = await Promise.all([
     loadPortfolioData('../data', { cacheBust: true, skipFirestore: true }),
-    loadAdminFirestoreBundle('..').catch(() => null),
+    loadAdminWorkspace().catch(() => null),
   ]);
 
-  state.firestoreDocIds = new Set();
-  const siteDocs = remote?.siteDocs || {};
-  for (const key of Object.keys(siteDocs)) {
-    state.firestoreDocIds.add(`site_public/${key}`);
-  }
-  for (const p of remote?.projects || []) state.firestoreDocIds.add(`projects/${p.id}`);
-  for (const m of remote?.memories || []) state.firestoreDocIds.add(`memories/${m.id}`);
-  for (const j of remote?.journal || []) state.firestoreDocIds.add(`journal/${j.id}`);
-
-  state.data.profile = siteDocs.profile || baseline.profile || {};
-  state.data.settings = siteDocs.settings || baseline.settings || {};
-  state.data.skills = siteDocs.skills || baseline.skills || { categories: [], items: [] };
-  state.data.education = Array.isArray(siteDocs.education?.items) ? siteDocs.education.items : baseline.education || [];
-  state.data.achievements = Array.isArray(siteDocs.achievements?.items)
-    ? siteDocs.achievements.items
-    : baseline.achievements || [];
-  state.data.experience = Array.isArray(siteDocs.experience?.items)
-    ? siteDocs.experience.items
-    : baseline.experience || [];
-  state.data.digitalPresence = siteDocs.digitalPresence || baseline.digitalPresence || { categories: [], items: [] };
-
-  const remoteProjects = remote?.projects || [];
-  state.data.projects = remoteProjects.length > 0 ? remoteProjects : baseline.projects || [];
-
-  const remoteMemories = (remote?.memories || []).map((m) => ({
-    ...m,
-    publishedAt: m.publishedDate || m.publishedAt || '',
-  }));
-  state.data.memories = {
-    categories: baseline.memories?.categories || [],
-    items: remoteMemories.length > 0 ? remoteMemories : baseline.memories?.items || [],
-  };
-
-  const remoteJournal = remote?.journal || [];
-  state.data.journal = {
-    categories: baseline.journal?.categories || [],
-    items: remoteJournal.length > 0 ? remoteJournal : baseline.journal?.items || [],
-  };
+  const source = workspace || baseline;
+  state.data.profile = source.profile || {};
+  state.data.settings = source.settings || {};
+  state.data.skills = source.skills || { categories: [], items: [] };
+  state.data.education = Array.isArray(source.education) ? source.education : [];
+  state.data.achievements = Array.isArray(source.achievements) ? source.achievements : [];
+  state.data.experience = Array.isArray(source.experience) ? source.experience : [];
+  state.data.digitalPresence = source.digitalPresence || { categories: [], items: [] };
+  state.data.projects = Array.isArray(source.projects) ? source.projects : [];
+  state.data.memories = source.memories || { categories: [], items: [] };
+  state.data.journal = source.journal || { categories: [], items: [] };
 
   await refreshSecurityPanel({ silent: true });
 
@@ -314,35 +268,8 @@ async function refreshSecurityPanel({ silent = false } = {}) {
     renderSecurityPanel();
     if (!silent) showToast('Security & session ledger refreshed.');
   } catch (err) {
-    if (err?.staticUnavailable || err?.status === 404 || err?.status === 405) {
-      state.security = {
-        allowlistSource: 'firestore-rules',
-        sessionTtlMinutes: 60,
-        activeSessions: [
-          {
-            jti: state.adminUser?.uid || 'firebase-auth',
-            email: state.adminUser?.email || 'Verified Google Admin',
-            issuedAt: Date.now(),
-            expiresAt: Date.now() + 60 * 60 * 1000,
-            current: true,
-          },
-        ],
-        revokedCount: 0,
-        events: [
-          {
-            timestamp: new Date().toISOString(),
-            type: 'static_firebase_rbac',
-            outcome: 'allowed',
-            detail: 'Static hosting detected — Firebase Auth + firestore.rules enforce admin access.',
-          },
-        ],
-      };
-      renderSecurityPanel();
-      return;
-    }
     if (err?.status === 401 || err?.status === 403) {
-      await signOutFirebase('..').catch(() => {});
-      showAuthGate('Your administrator session expired. Please sign in again.', 'error');
+      showAuthGate('Your administrator session expired. Sign in again to continue.', 'error', { view: 'login' });
     } else if (!silent) {
       showToast(err.message || 'Could not load security ledger.', true);
     }
@@ -407,7 +334,6 @@ function renderProfileForm() {
   document.getElementById('prof-title').value = p.title || '';
   document.getElementById('prof-location').value = p.location || '';
   document.getElementById('prof-email').value = p.email || '';
-  document.getElementById('prof-github').value = p.github || '';
   document.getElementById('prof-headline').value = p.headline || '';
   document.getElementById('prof-intro').value = p.shortIntro || '';
   document.getElementById('prof-bio').value = p.bio || '';
@@ -837,11 +763,43 @@ function renderSecurityPanel() {
   const sec = state.security;
   if (!sec) return;
 
+  const methodEl = document.getElementById('sec-auth-method');
+  if (methodEl) methodEl.textContent = sec.authMethod || 'Email + Password (bcrypt)';
   document.getElementById('sec-allowlist-source').textContent =
-    sec.allowlistSource === 'env' ? 'Environment ADMIN_EMAIL' : 'Runtime owner allowlist';
-  document.getElementById('sec-session-ttl').textContent = `${sec.sessionTtlMinutes || 60} min`;
+    sec.adminAllowlistSource === 'env'
+      ? 'ADMIN_EMAIL (Server Env)'
+      : sec.adminAllowlistSource === 'override'
+        ? 'Configured Override'
+        : 'Not Configured';
+
+  const pwSourceEl = document.getElementById('sec-password-source');
+  if (pwSourceEl) {
+    pwSourceEl.textContent =
+      sec.passwordSource === 'env'
+        ? 'ADMIN_PASSWORD_HASH (Env)'
+        : sec.passwordSource === 'credentials-store'
+          ? 'Server Credentials Store (bcrypt)'
+          : 'Not Set';
+  }
+
+  const resetEmailEl = document.getElementById('sec-reset-email-status');
+  if (resetEmailEl) {
+    resetEmailEl.textContent = sec.passwordResetEmailConfigured ? 'Configured' : 'Not Configured';
+  }
+
+  document.getElementById('sec-session-ttl').textContent = `${sec.sessionTtlMinutes || 30} min`;
   document.getElementById('sec-active-count').textContent = String((sec.activeSessions || []).length);
   document.getElementById('sec-revoked-count').textContent = String(sec.revokedCount || 0);
+
+  const envNotice = document.getElementById('change-pw-env-notice');
+  const changeBtn = document.getElementById('change-password-btn');
+  const isEnvPinned = sec.passwordSource === 'env';
+  if (envNotice) envNotice.hidden = !isEnvPinned;
+  if (changeBtn) changeBtn.disabled = isEnvPinned;
+  ['change-current-password', 'change-new-password', 'change-confirm-password'].forEach((id) => {
+    const inp = document.getElementById(id);
+    if (inp) inp.disabled = isEnvPinned;
+  });
 
   const sessBody = document.getElementById('sessions-tbody');
   if (sessBody) {
@@ -849,7 +807,7 @@ function renderSecurityPanel() {
     (sec.activeSessions || []).forEach((s) => {
       const tr = document.createElement('tr');
       tr.appendChild(createEl('td', '', `${s.jti.slice(0, 8)}...${s.current ? ' (Current)' : ''}`));
-      tr.appendChild(createEl('td', '', s.email));
+      tr.appendChild(createEl('td', '', s.identity || 'Admin'));
       tr.appendChild(createEl('td', '', new Date(s.issuedAt).toLocaleTimeString()));
       tr.appendChild(createEl('td', '', new Date(s.expiresAt).toLocaleTimeString()));
       const actTd = document.createElement('td');
@@ -858,8 +816,7 @@ function renderSecurityPanel() {
       revBtn.addEventListener('click', async () => {
         const res = await revokeAdminSession({ jti: s.jti });
         if (res?.selfRevoked) {
-          await signOutFirebase('..').catch(() => {});
-          showAuthGate('Current session revoked. Sign in again to continue.', 'info');
+          showAuthGate('Current session revoked. Sign in again to continue.', 'info', { view: 'login' });
         } else {
           await refreshSecurityPanel({ silent: true });
           showToast('Target session revoked.');
@@ -972,7 +929,6 @@ function openProjectModal(existing = null) {
       addFormField(form, { label: 'Project Name', name: 'name', value: existing?.name, required: true });
       addFormField(form, { label: 'Description', name: 'description', type: 'textarea', value: existing?.description, required: true });
       addFormField(form, { label: 'Technologies (comma-separated)', name: 'technologies', value: (existing?.technologies || []).join(', ') });
-      addFormField(form, { label: 'GitHub Repository URL', name: 'githubUrl', type: 'url', value: existing?.githubUrl });
       addFormField(form, { label: 'Live Demo URL', name: 'liveUrl', type: 'url', value: existing?.liveUrl });
 
       const statusRow = createEl('div', 'form-row');
@@ -1031,7 +987,6 @@ function openProjectModal(existing = null) {
         name: String(fd.get('name') || '').trim(),
         description: String(fd.get('description') || '').trim(),
         technologies: String(fd.get('technologies') || '').split(',').map((t) => t.trim()).filter(Boolean),
-        githubUrl: String(fd.get('githubUrl') || '').trim(),
         liveUrl: String(fd.get('liveUrl') || '').trim(),
         status: String(fd.get('status') || 'Completed'),
         image: String(fd.get('image') || '').trim(),
@@ -1212,175 +1167,203 @@ function openJournalPreviewModal(entry) {
   modal.hidden = false;
 }
 
-function switchAuthMode(mode) {
-  const isPhone = mode !== 'google';
-  document.querySelectorAll('.auth-mode-btn[data-auth-mode]').forEach((btn) => {
-    const active = btn.getAttribute('data-auth-mode') === (isPhone ? 'phone' : 'google');
-    btn.classList.toggle('is-active', active);
-    btn.setAttribute('aria-selected', active ? 'true' : 'false');
-  });
-  const phonePanel = document.getElementById('auth-panel-phone');
-  const googlePanel = document.getElementById('auth-panel-google');
-  if (phonePanel) phonePanel.hidden = !isPhone;
-  if (googlePanel) googlePanel.hidden = isPhone;
-  setAuthStatus('', 'info');
-}
-
-function startOtpResendCooldown(seconds = 30) {
-  const resendBtn = document.getElementById('resend-otp-btn');
-  if (!resendBtn) return;
-  if (otpResendTimer) window.clearInterval(otpResendTimer);
-  let remaining = seconds;
-  resendBtn.disabled = true;
-  resendBtn.textContent = `Resend OTP (${remaining}s)`;
-  otpResendTimer = window.setInterval(() => {
-    remaining -= 1;
-    if (remaining <= 0) {
-      window.clearInterval(otpResendTimer);
-      otpResendTimer = null;
-      resendBtn.disabled = false;
-      resendBtn.textContent = 'Resend OTP';
-    } else {
-      resendBtn.textContent = `Resend OTP (${remaining}s)`;
-    }
-  }, 1000);
-}
-
-function resetPhoneOtpFlow() {
-  pendingOtpConfirmation = null;
-  pendingOtpPhone = '';
-  if (otpResendTimer) {
-    window.clearInterval(otpResendTimer);
-    otpResendTimer = null;
-  }
-  clearRecaptchaWidget();
-  const stepPhone = document.getElementById('phone-otp-request-form');
-  const stepCode = document.getElementById('phone-otp-verify-form');
-  const otpInput = document.getElementById('admin-otp-input');
-  const resendBtn = document.getElementById('resend-otp-btn');
-  if (stepPhone) stepPhone.hidden = false;
-  if (stepCode) stepCode.hidden = true;
-  if (otpInput) otpInput.value = '';
-  if (resendBtn) {
-    resendBtn.disabled = false;
-    resendBtn.textContent = 'Resend OTP';
-  }
-}
-
 function bindEvents() {
-  // Auth mode tabs (Mobile OTP vs Google)
-  document.querySelectorAll('.auth-mode-btn[data-auth-mode]').forEach((btn) => {
-    btn.addEventListener('click', () => switchAuthMode(btn.getAttribute('data-auth-mode')));
+  // Show / Hide password toggle controls
+  document.querySelectorAll('[data-toggle-password]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const targetId = btn.getAttribute('data-toggle-password');
+      const input = targetId ? document.getElementById(targetId) : null;
+      if (!input) return;
+      const reveal = input.type === 'password';
+      input.type = reveal ? 'text' : 'password';
+      btn.setAttribute('aria-pressed', String(reveal));
+      btn.setAttribute('aria-label', reveal ? 'Hide password' : 'Show password');
+      btn.textContent = reveal ? 'Hide' : 'Show';
+    });
   });
 
-  // Mobile OTP Step 1: Request SMS OTP
-  const otpRequestForm = document.getElementById('phone-otp-request-form');
-  const sendOtpBtn = document.getElementById('send-otp-btn');
-  const phoneInput = document.getElementById('admin-phone-input');
-  otpRequestForm?.addEventListener('submit', async (e) => {
+  // First-Run Initial Password Setup
+  document.getElementById('auth-setup-panel')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (!sendOtpBtn || !phoneInput) return;
-    sendOtpBtn.disabled = true;
-    setAuthStatus('Validating mobile number & preparing SMS OTP...', 'loading');
-    try {
-      const result = await sendAdminPhoneOtp(phoneInput.value, 'recaptcha-container');
-      pendingOtpConfirmation = result.confirmationResult;
-      pendingOtpPhone = result.e164Phone;
+    const email = document.getElementById('setup-email-input')?.value.trim() || '';
+    const password = document.getElementById('setup-password-input')?.value || '';
+    const confirm = document.getElementById('setup-confirm-input')?.value || '';
 
-      const stepCode = document.getElementById('phone-otp-verify-form');
-      const targetLabel = document.getElementById('otp-target-label');
-      const otpInput = document.getElementById('admin-otp-input');
-      if (targetLabel) {
-        targetLabel.textContent = `Code sent to ${result.maskedPhone}`;
+    if (!email) {
+      setAuthStatus('Enter your configured administrator email address.', 'error');
+      return;
+    }
+    if (password.length < 10) {
+      setAuthStatus('Password must be at least 10 characters long.', 'error');
+      return;
+    }
+    if (password !== confirm) {
+      setAuthStatus('Passwords do not match.', 'error');
+      return;
+    }
+
+    const btn = document.getElementById('setup-submit-btn');
+    if (btn) btn.disabled = true;
+    setAuthStatus('Securing administrator password with bcrypt...', 'loading');
+    try {
+      const res = await setupAdminPassword(email, password);
+      state.setupRequired = false;
+      state.passwordSource = 'file';
+      state.adminSession = res.session || { email: res.email };
+      showDashboardShell();
+      await loadAllWorkspaceData({ showNotice: false });
+      showToast('Administrator password saved & Control System unlocked.');
+    } catch (err) {
+      setAuthStatus(err.message || 'Could not complete administrator setup.', 'error');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+
+  // Primary Email + Password Sign-In
+  document.getElementById('auth-login-panel')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const email = document.getElementById('login-email-input')?.value.trim() || '';
+    const password = document.getElementById('login-password-input')?.value || '';
+
+    if (!email || !password) {
+      setAuthStatus('Enter both your email address and password.', 'error');
+      return;
+    }
+
+    const btn = document.getElementById('login-submit-btn');
+    if (btn) btn.disabled = true;
+    setAuthStatus('Verifying credentials...', 'loading');
+    try {
+      const res = await loginWithEmailPassword(email, password);
+      state.adminSession = res.session || { email: res.email };
+      showDashboardShell();
+      await loadAllWorkspaceData({ showNotice: false });
+      showToast('Signed in to Personal Control System.');
+    } catch (err) {
+      if (err?.data?.setupRequired) {
+        state.setupRequired = true;
+        showAuthGate(err.message, 'info', { view: 'setup' });
+        return;
       }
-      otpRequestForm.hidden = true;
-      if (stepCode) stepCode.hidden = false;
-      setAuthStatus('Enter the 6-digit SMS OTP sent to your mobile number.', 'success');
-      startOtpResendCooldown(30);
-      otpInput?.focus();
-    } catch (err) {
-      setAuthStatus(err.message || 'Could not send verification OTP.', 'error');
+      setAuthStatus(err.message || 'Sign-in failed.', 'error');
     } finally {
-      sendOtpBtn.disabled = false;
+      if (btn) btn.disabled = false;
     }
   });
 
-  // Mobile OTP Step 2: Verify 6-digit OTP
-  const otpVerifyForm = document.getElementById('phone-otp-verify-form');
-  const verifyOtpBtn = document.getElementById('verify-otp-btn');
-  const otpInput = document.getElementById('admin-otp-input');
-  otpVerifyForm?.addEventListener('submit', async (e) => {
+  // Forgot Password Navigation & Submission
+  document.getElementById('open-forgot-password-btn')?.addEventListener('click', () => {
+    const loginEmail = document.getElementById('login-email-input')?.value.trim() || '';
+    const forgotEmail = document.getElementById('forgot-email-input');
+    if (forgotEmail && loginEmail) forgotEmail.value = loginEmail;
+    showAuthGate('', 'info', { view: 'forgot' });
+  });
+
+  const returnToLoginView = () => {
+    state.pendingResetToken = '';
+    showAuthGate('', 'info', { view: state.setupRequired ? 'setup' : 'login' });
+  };
+  document.getElementById('back-to-login-from-forgot-btn')?.addEventListener('click', returnToLoginView);
+  document.getElementById('back-to-login-from-reset-btn')?.addEventListener('click', returnToLoginView);
+
+  document.getElementById('auth-forgot-panel')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (!verifyOtpBtn || !otpInput) return;
-    verifyOtpBtn.disabled = true;
-    isInteractiveSignIn = true;
-    setAuthStatus('Verifying OTP & checking administrator allowlist...', 'loading');
+    const email = document.getElementById('forgot-email-input')?.value.trim() || '';
+    if (!email) {
+      setAuthStatus('Enter your administrator email address.', 'error');
+      return;
+    }
+
+    const btn = document.getElementById('forgot-submit-btn');
+    if (btn) btn.disabled = true;
+    setAuthStatus('Processing password reset request...', 'loading');
     try {
-      const { user } = await confirmAdminPhoneOtp(pendingOtpConfirmation, otpInput.value);
-      resetPhoneOtpFlow();
-      state.adminUser = user;
-      setAuthStatus('OTP verified. Opening Personal Control System...', 'success');
-      showDashboardShell();
-      await loadAllWorkspaceData({ showNotice: false });
-      showToast(`Signed in via OTP (${user.phoneNumber || 'Verified Mobile'})`);
+      const res = await requestPasswordReset(email);
+      setAuthStatus(
+        res?.message ||
+          'If that email matches the configured administrator account, a reset link has been sent.',
+        'success'
+      );
     } catch (err) {
-      setAuthStatus(err.message || 'OTP verification failed.', 'error');
+      setAuthStatus(err.message || 'Could not process password reset request.', 'error');
     } finally {
-      isInteractiveSignIn = false;
-      verifyOtpBtn.disabled = false;
+      if (btn) btn.disabled = false;
     }
   });
 
-  // Mobile OTP: Resend / Change Number
-  document.getElementById('resend-otp-btn')?.addEventListener('click', async () => {
-    if (!pendingOtpPhone) return;
-    const resendBtn = document.getElementById('resend-otp-btn');
-    if (resendBtn) resendBtn.disabled = true;
-    setAuthStatus('Requesting a new SMS OTP...', 'loading');
-    try {
-      const result = await sendAdminPhoneOtp(pendingOtpPhone, 'recaptcha-container');
-      pendingOtpConfirmation = result.confirmationResult;
-      setAuthStatus(`New 6-digit OTP sent to ${result.maskedPhone}.`, 'success');
-      startOtpResendCooldown(30);
-    } catch (err) {
-      setAuthStatus(err.message || 'Could not resend OTP.', 'error');
-      if (resendBtn) resendBtn.disabled = false;
+  // Reset Password Confirmation (from verified email link)
+  document.getElementById('auth-reset-panel')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const newPassword = document.getElementById('reset-password-input')?.value || '';
+    const confirm = document.getElementById('reset-confirm-input')?.value || '';
+
+    if (newPassword.length < 10) {
+      setAuthStatus('Password must be at least 10 characters long.', 'error');
+      return;
     }
-  });
+    if (newPassword !== confirm) {
+      setAuthStatus('Passwords do not match.', 'error');
+      return;
+    }
 
-  document.getElementById('change-phone-btn')?.addEventListener('click', () => {
-    resetPhoneOtpFlow();
-    setAuthStatus('', 'info');
-    document.getElementById('admin-phone-input')?.focus();
-  });
-
-  // Dedicated Google Sign-In Gate
-  const signInBtn = document.getElementById('google-signin-btn');
-  signInBtn?.addEventListener('click', async () => {
-    signInBtn.disabled = true;
-    isInteractiveSignIn = true;
-    setAuthStatus('Verifying Google account credentials & administrative allowlist...', 'loading');
+    const btn = document.getElementById('reset-submit-btn');
+    if (btn) btn.disabled = true;
+    setAuthStatus('Verifying reset link & updating bcrypt password...', 'loading');
     try {
-      const { user } = await signInAdminWithGoogle();
-      resetPhoneOtpFlow();
-      state.adminUser = user;
-      setAuthStatus('Authorization verified. Opening Personal Control System...', 'success');
-      showDashboardShell();
-      await loadAllWorkspaceData({ showNotice: false });
-      showToast(`Signed in as ${user.email}`);
+      const res = await confirmPasswordReset(state.pendingResetToken, newPassword);
+      state.pendingResetToken = '';
+      state.setupRequired = false;
+      showAuthGate(
+        res?.message || 'Password updated successfully. Sign in with your new password.',
+        'success',
+        { view: 'login' }
+      );
     } catch (err) {
-      setAuthStatus(err.message || 'Sign-in failed or account not authorized.', 'error');
+      setAuthStatus(err.message || 'Could not reset password.', 'error');
     } finally {
-      isInteractiveSignIn = false;
-      signInBtn.disabled = false;
+      if (btn) btn.disabled = false;
     }
   });
 
-  // Logout triggers
+  // Section 11: Change Password inside Dashboard
+  document.getElementById('change-password-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const currentPassword = document.getElementById('change-current-password')?.value || '';
+    const newPassword = document.getElementById('change-new-password')?.value || '';
+    const confirmPassword = document.getElementById('change-confirm-password')?.value || '';
+
+    if (!currentPassword || !newPassword) {
+      showToast('Enter your current and new passwords.', true);
+      return;
+    }
+    if (newPassword.length < 10) {
+      showToast('New password must be at least 10 characters long.', true);
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      showToast('New passwords do not match.', true);
+      return;
+    }
+
+    const btn = document.getElementById('change-password-btn');
+    if (btn) btn.disabled = true;
+    try {
+      const res = await changeAdminPassword(currentPassword, newPassword);
+      document.getElementById('change-password-form')?.reset();
+      await refreshSecurityPanel({ silent: true });
+      showToast(`Administrator password updated (${res?.revokedOtherSessions ?? 0} other sessions revoked).`);
+    } catch (err) {
+      showToast(err.message || 'Could not update password.', true);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+
+  // Logout triggers (Dashboard)
   const handleLogout = async () => {
-    resetPhoneOtpFlow();
     await logoutAdmin();
-    showAuthGate('You have been securely logged out.', 'info');
+    showAuthGate('You have been securely logged out.', 'info', { view: state.setupRequired ? 'setup' : 'login' });
   };
   document.getElementById('logout-btn')?.addEventListener('click', handleLogout);
   document.getElementById('topbar-logout-btn')?.addEventListener('click', handleLogout);
@@ -1481,7 +1464,6 @@ function bindEvents() {
         title: document.getElementById('prof-title').value.trim(),
         location: document.getElementById('prof-location').value.trim(),
         email: document.getElementById('prof-email').value.trim(),
-        github: document.getElementById('prof-github').value.trim(),
         headline: document.getElementById('prof-headline').value.trim(),
         shortIntro: document.getElementById('prof-intro').value.trim(),
         bio: document.getElementById('prof-bio').value.trim(),
@@ -1731,67 +1713,72 @@ async function bootAdmin() {
   bindEvents();
   await initManagers();
 
-  try {
-    await getFirebaseContext('..');
-  } catch (err) {
-    showAuthGate(err.message || 'Firebase authentication configuration unavailable.', 'error');
+  const urlParams = new URLSearchParams(window.location.search);
+  const resetTokenFromUrl = urlParams.get('resetToken') || '';
+  if (resetTokenFromUrl) {
+    state.pendingResetToken = resetTokenFromUrl;
+    try {
+      window.history.replaceState({}, document.title, window.location.pathname);
+    } catch {
+      // Ignore history replaceState errors
+    }
+  }
+
+  showAuthGate('', 'info', { view: 'loading' });
+
+  const status = await checkAuthStatus();
+  if (status.staticMode) {
+    showAuthGate(
+      'Static hosting detected (no Node backend). Open the Admin Console on your configured Node/Express server (`npm start`) to sign in securely.',
+      'error',
+      { view: 'loading' }
+    );
     return;
   }
 
-  await subscribeAuthState(async (user) => {
-    if (isInteractiveSignIn) return;
-    if (!user) {
-      showAuthGate('', 'info');
-      return;
-    }
+  state.setupRequired = Boolean(status.setupRequired);
+  state.passwordSource = status.passwordSource || 'none';
+  state.passwordResetEmailConfigured = Boolean(status.passwordResetEmailConfigured);
 
-    if (state.authenticated && state.adminUser?.uid === user.uid) {
-      return;
-    }
-
-    const liveSess = await checkServerSession();
-    if (liveSess?.authenticated && liveSess.session?.uid === user.uid) {
-      state.adminUser = user;
-      showDashboardShell();
-      await loadAllWorkspaceData({ showNotice: false });
-      return;
-    }
-
-    // Verify existing Firebase user against server-side admin allowlist or static Firestore rules
-    try {
-      const idToken = await user.getIdToken();
-      const resp = await fetch('/api/admin/session', {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'PortfolioAdmin',
-          Authorization: `Bearer ${idToken}`,
-        },
-        body: JSON.stringify({}),
+  if (!status.backendReady) {
+    const listEl = document.getElementById('auth-config-list');
+    if (listEl) {
+      listEl.replaceChildren();
+      (status.missingConfig || []).forEach((name) => {
+        listEl.appendChild(createEl('li', 'manual-key-code', `Missing: ${name}`));
       });
-      if (resp.status === 404 || resp.status === 405) {
-        await verifyStaticFirestoreAdminAccess(user);
-        state.adminUser = user;
-        showDashboardShell();
-        await loadAllWorkspaceData({ showNotice: false });
-        return;
-      }
-      if (!resp.ok) {
-        await signOutFirebase('..').catch(() => {});
-        const data = await resp.json().catch(() => ({}));
-        showAuthGate(data?.error || 'Unauthorized administrator account rejected.', 'error');
-        return;
-      }
-      await checkServerSession();
-      state.adminUser = user;
-      showDashboardShell();
-      await loadAllWorkspaceData({ showNotice: false });
-    } catch (err) {
-      await signOutFirebase('..').catch(() => {});
-      showAuthGate(err?.message || 'Please verify via Mobile OTP or Google Sign-In to start an administrator session.', 'error');
+      (status.invalidConfig || []).forEach((name) => {
+        listEl.appendChild(createEl('li', 'manual-key-code', `Invalid format/length: ${name}`));
+      });
     }
-  }, '..');
+    showAuthGate(
+      'Backend environment configuration is incomplete. Administrator login is locked until required environment variables are configured.',
+      'error',
+      { view: 'config_required' }
+    );
+    return;
+  }
+
+  if (state.pendingResetToken) {
+    showAuthGate('Enter and confirm your new administrator password.', 'info', { view: 'reset' });
+    document.getElementById('reset-password-input')?.focus();
+    return;
+  }
+
+  if (status.authenticated) {
+    state.adminSession = status.session || { email: status.email };
+    showDashboardShell();
+    await loadAllWorkspaceData({ showNotice: false });
+    return;
+  }
+
+  if (status.setupRequired) {
+    showAuthGate('', 'info', { view: 'setup' });
+    document.getElementById('setup-email-input')?.focus();
+    return;
+  }
+
+  showAuthGate('', 'info', { view: 'login' });
 }
 
 document.addEventListener('DOMContentLoaded', bootAdmin);

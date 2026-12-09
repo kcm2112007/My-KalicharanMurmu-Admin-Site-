@@ -1,50 +1,37 @@
-# Deployment & External Firebase / Google Auth Setup Guide
+# Deployment & Email + Password Admin Setup Guide
 
-This digital identity platform combines static HTML5, CSS3, and Vanilla ES Modules (`index.html`, `memories/`, `journal/`, `admin/`) with Firebase Authentication (Google Sign-In), hardened Cloud Firestore (`firestore.rules`), Formspree contact submissions (`https://formspree.io/f/mvkodere`), and server-side token/session enforcement (`server.ts` locally or `functions/index.js` on Firebase Cloud Functions).
-
----
-
-## 1. Firebase Console Setup (Required for Mobile OTP & Google Login)
-
-1. Open [Firebase Console](https://console.firebase.google.com) and select project `gen-lang-client-0115010363`.
-2. **Enable Mobile Phone OTP Login:**
-   - Go to **Authentication -> Sign-in method -> Add new provider -> Phone -> Enable -> Save**.
-   - Note on SMS delivery for India (`+91`): Live SMS sending in Firebase requires the **Blaze** pay-as-you-go plan (which includes a free daily SMS tier). On the free **Spark** plan, expand **Phone numbers for testing** inside the Phone provider settings and register `+917001499325` with a 6-digit test code to sign in without SMS billing.
-3. **Enable Google Sign-In:**
-   - Go to **Authentication -> Sign-in method -> Add new provider -> Google -> Enable**, set your support email, and click **Save**.
-4. Under **Authentication -> Settings -> Authorized domains**, add every origin where you host `/admin/`:
-   - `localhost` (enabled by default)
-   - Your preview origin URL (e.g. your AI Studio Cloud Run domain)
-   - `YOUR_USERNAME.github.io` (when deploying to GitHub Pages)
-   - Any custom domain
+This cyberpunk portfolio pairs static HTML5/CSS3/ES Modules (`index.html`, `memories/`, `journal/`, `admin/`) with a Node/Express backend (`server.ts`) enforcing **Email + Password (`bcrypt`) Administrator Authentication** with verified email password reset.
 
 ---
 
-## 2. Setting the Authorized Administrator Mobile Number & Google Account
+## 1. Backend Environment Variables
 
-1. **Server / Cloud Functions Environment Variables:**
-   - `ADMIN_PHONE`: Comma-separated E.164 mobile number(s) authorized for OTP login (defaults to `+917001499325`).
-   - `ADMIN_EMAIL`: Comma-separated allowlisted Google administrator email address(es).
-   - For local/Node deployment (`server.ts`), configure `ADMIN_PHONE`, `ADMIN_EMAIL`, and `ALLOWED_ORIGIN` as environment secrets (never commit `.env`).
-   - For Firebase Cloud Functions (`functions/index.js`), deploy with:
-     ```bash
-     firebase deploy --only functions,firestore:rules
-     ```
-2. **Firestore Security Rules (`firestore.rules`):**
-   - `isAdmin()` validates either Firebase Phone Auth (`request.auth.token.firebase.sign_in_provider == 'phone' && request.auth.token.phone_number == '+917001499325'`) or verified Google Auth (`request.auth.token.email_verified == true` against allowlisted admin emails) or `admins/{uid}`. Update `firestore.rules` and redeploy (`firebase deploy --only firestore:rules`) if you change your administrator phone/email later.
+Administrator login remains **disabled (`503`)** until `ADMIN_EMAIL` is configured on the server host (AI Studio Secrets, Railway Variables, or a private `.env` file not committed to Git):
 
----
-
-## 3. GitHub Pages Deployment
-
-1. Build or push the repository (`index.html`, `memories/`, `journal/`, `admin/`, `assets/`, `data/`, `firebase-applet-config.json`, `favicon.svg`, `robots.txt`, `sitemap.xml`) to your repository (`YOUR_USERNAME.github.io` on `main`).
-2. Under **Repository Settings -> Pages**, deploy from branch `main` (`/ (root)`).
-3. **Important security rule:** Public repositories expose all committed static JSON/image files directly. Draft memories (`status: "draft"`), draft journal entries (`status: "draft"`), and unpublished projects (`published: false`) are stored privately in Firestore under admin-only rules and are automatically stripped from exported/synced `data/*.json` files. Never commit `.env` files, private API keys, or private photographs.
-4. For server-side session verification and `/sync-github` automation when running outside Node/Express on static GitHub Pages, deploy `functions/index.js` to Firebase Cloud Functions and update `/admin/adminApiClient.js` base URL if hosting on a separate origin.
+- **`ADMIN_EMAIL` (REQUIRED)**:
+  - Your administrator login email address (e.g., `yourname@gmail.com`).
+  - No hardcoded fallback email exists in the server code.
+- **`ADMIN_PASSWORD_HASH` (Optional)**:
+  - Pre-generated bcrypt password hash (`$2a$`, `$2b$`, or `$2y$`, cost >= 10).
+  - If omitted, opening `/admin/` prompts once for **First-Run Password Setup** (verified against `ADMIN_EMAIL`), hashes your chosen password with `bcrypt` (`cost=12`), and locks setup permanently afterward in `server-data/admin-credentials.json`.
+- **`ADMIN_SESSION_SECRET` (Recommended in production)**:
+  - 32+ character secret used to sign `HttpOnly` session cookies.
+- **Email Reset Transport (Required for Forgot Password links)**:
+  - Configure **either** SMTP (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`) **or** Resend (`RESEND_API_KEY`, `EMAIL_FROM`), plus `APP_URL` for reset links.
+- **`ALLOWED_ORIGIN` (Optional)**:
+  - Comma-separated trusted origins (e.g., `https://portfolio.example.com`).
 
 ---
 
-## 4. Formspree Contact Form
+## 2. Railway Persistent Volume & Startup
 
-- Configured public endpoint: `https://formspree.io/f/mvkodere` (stored in `assets/js/config.js` and `data/settings.json`).
-- Editable inside `/admin/` -> **Contact Settings** (no private Formspree API keys required in frontend code).
+- `railway.json` runs `npm run build` and `npm start` (`tsx server.ts`) using `process.env.PORT` and `/api/health`.
+- Mount a **Railway Persistent Volume** at `/app/server-data` so `admin-credentials.json`, `admin-workspace.json`, and `admin-audit.jsonl` persist across restarts.
+
+---
+
+## 3. Static Export Compatibility
+
+- Public pages (`/`, `/memories/`, `/journal/`) remain 100% static-compatible via sanitized `/data/*.json` and read-only Firestore queries.
+- Unpublished drafts (`published: false`, `status: "draft"`) remain isolated in `server-data/admin-workspace.json` and are stripped from `/data/*.json`.
+- Formspree public contact submissions (`https://formspree.io/f/mvkodere`) work without backend dependencies.

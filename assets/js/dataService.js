@@ -68,7 +68,7 @@ export async function loadMemoriesData(basePath = './data', options = {}) {
 
   return {
     categories: Array.isArray(data?.categories) ? data.categories : [],
-    items: remoteItems.length > 0 ? remoteItems : jsonItems,
+    items: jsonItems.length > 0 ? jsonItems : remoteItems,
   };
 }
 
@@ -87,7 +87,7 @@ export async function loadJournalData(basePath = './data', options = {}) {
 
   return {
     categories: Array.isArray(data?.categories) ? data.categories : [],
-    items: remoteItems.length > 0 ? remoteItems : jsonItems,
+    items: jsonItems.length > 0 ? jsonItems : remoteItems,
   };
 }
 
@@ -129,27 +129,27 @@ export async function loadPortfolioData(basePath = './data', options = {}) {
   ]);
 
   const siteDocs = remote?.siteDocs || {};
-  const profile = siteDocs.profile && typeof siteDocs.profile === 'object'
-    ? { ...profileJson, ...siteDocs.profile }
-    : profileJson;
-  const settings = siteDocs.settings && typeof siteDocs.settings === 'object'
-    ? { ...settingsJson, ...siteDocs.settings }
-    : settingsJson;
-  const skills = siteDocs.skills && typeof siteDocs.skills === 'object'
-    ? siteDocs.skills
-    : (skillsJson && typeof skillsJson === 'object' ? skillsJson : { categories: [], items: [] });
-  const education = Array.isArray(siteDocs.education?.items)
-    ? siteDocs.education.items
-    : (Array.isArray(educationJson) ? educationJson : []);
-  const achievements = Array.isArray(siteDocs.achievements?.items)
-    ? siteDocs.achievements.items
-    : (Array.isArray(achievementsJson) ? achievementsJson : []);
-  const experience = Array.isArray(siteDocs.experience?.items)
-    ? siteDocs.experience.items
-    : (Array.isArray(experienceJson) ? experienceJson : []);
-  const digitalPresence = siteDocs.digitalPresence && typeof siteDocs.digitalPresence === 'object'
-    ? siteDocs.digitalPresence
-    : (digitalPresenceJson && typeof digitalPresenceJson === 'object' ? digitalPresenceJson : { categories: [], items: [] });
+  const profile = Object.keys(profileJson || {}).length > 0
+    ? profileJson
+    : (siteDocs.profile && typeof siteDocs.profile === 'object' ? siteDocs.profile : {});
+  const settings = Object.keys(settingsJson || {}).length > 0
+    ? settingsJson
+    : (siteDocs.settings && typeof siteDocs.settings === 'object' ? siteDocs.settings : {});
+  const skills = skillsJson && Array.isArray(skillsJson.items)
+    ? skillsJson
+    : (siteDocs.skills && typeof siteDocs.skills === 'object' ? siteDocs.skills : { categories: [], items: [] });
+  const education = Array.isArray(educationJson)
+    ? educationJson
+    : (Array.isArray(siteDocs.education?.items) ? siteDocs.education.items : []);
+  const achievements = Array.isArray(achievementsJson)
+    ? achievementsJson
+    : (Array.isArray(siteDocs.achievements?.items) ? siteDocs.achievements.items : []);
+  const experience = Array.isArray(experienceJson)
+    ? experienceJson
+    : (Array.isArray(siteDocs.experience?.items) ? siteDocs.experience.items : []);
+  const digitalPresence = digitalPresenceJson && Array.isArray(digitalPresenceJson.items)
+    ? digitalPresenceJson
+    : (siteDocs.digitalPresence && typeof siteDocs.digitalPresence === 'object' ? siteDocs.digitalPresence : { categories: [], items: [] });
 
   // Strict public isolation: drafts are always stripped from public views
   const publicJsonProjects = Array.isArray(projectsJson)
@@ -158,7 +158,7 @@ export async function loadPortfolioData(basePath = './data', options = {}) {
   const remoteProjects = Array.isArray(remote?.projects)
     ? remote.projects.filter((p) => p && p.published === true)
     : [];
-  const projects = remoteProjects.length > 0 ? remoteProjects : publicJsonProjects;
+  const projects = Array.isArray(projectsJson) ? publicJsonProjects : remoteProjects;
 
   const publicJsonMemories = Array.isArray(memoriesJson?.items)
     ? memoriesJson.items.filter((m) => m && m.status === 'published')
@@ -168,7 +168,7 @@ export async function loadPortfolioData(basePath = './data', options = {}) {
     : [];
   const memories = {
     categories: Array.isArray(memoriesJson?.categories) ? memoriesJson.categories : [],
-    items: remoteMemories.length > 0 ? remoteMemories : publicJsonMemories,
+    items: Array.isArray(memoriesJson?.items) ? publicJsonMemories : remoteMemories,
   };
 
   const publicJsonJournal = Array.isArray(journalJson?.items)
@@ -179,7 +179,7 @@ export async function loadPortfolioData(basePath = './data', options = {}) {
     : [];
   const journal = {
     categories: Array.isArray(journalJson?.categories) ? journalJson.categories : [],
-    items: remoteJournal.length > 0 ? remoteJournal : publicJsonJournal,
+    items: Array.isArray(journalJson?.items) ? publicJsonJournal : remoteJournal,
   };
 
   return {

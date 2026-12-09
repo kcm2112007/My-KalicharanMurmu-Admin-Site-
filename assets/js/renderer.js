@@ -66,12 +66,6 @@ function buildConfiguredExternalLinks(profile, digitalPresence) {
     }
   }
 
-  if (isSafeHttpOrRelativeUrl(profile?.github) && /^https?:\/\//i.test(profile.github)) {
-    if (!map.has(profile.github)) {
-      map.set(profile.github, { label: 'GitHub', url: profile.github });
-    }
-  }
-
   return Array.from(map.values());
 }
 
@@ -388,14 +382,6 @@ export function renderProjects(projects, filterMode, onOpenProject) {
       live.target = '_blank';
       live.rel = 'noopener noreferrer';
       actions.appendChild(live);
-    }
-
-    if (isSafeHttpOrRelativeUrl(project.githubUrl)) {
-      const gh = createEl('a', 'text-link', 'Source Repo');
-      gh.href = project.githubUrl;
-      gh.target = '_blank';
-      gh.rel = 'noopener noreferrer';
-      actions.appendChild(gh);
     }
 
     return actions;

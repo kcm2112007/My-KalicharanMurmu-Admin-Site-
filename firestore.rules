@@ -25,30 +25,20 @@ service cloud.firestore {
 
     function isVerifiedGoogleAdmin() {
       return isSignedIn()
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
         && request.auth.token.email_verified == true
-        && (
-          request.auth.token.email == 'mmanager268@gmail.com' ||
-          request.auth.token.email == 'kalicharanmurmu23199@gmail.com'
-        );
-    }
-
-    function isVerifiedPhoneAdmin() {
-      return isSignedIn()
-        && request.auth.token.firebase.sign_in_provider == 'phone'
-        && request.auth.token.phone_number == '+917001499325';
+        && request.auth.token.email == 'mmanager268@gmail.com';
     }
 
     function isRegisteredAdmin() {
       return isSignedIn()
-        && (
-          request.auth.token.email_verified == true ||
-          request.auth.token.firebase.sign_in_provider == 'phone'
-        )
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && request.auth.token.email_verified == true
         && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
 
     function isAdmin() {
-      return isVerifiedGoogleAdmin() || isVerifiedPhoneAdmin() || isRegisteredAdmin();
+      return isVerifiedGoogleAdmin() || isRegisteredAdmin();
     }
 
     function isSafeStringList(arr, maxLen, maxItemLen) {

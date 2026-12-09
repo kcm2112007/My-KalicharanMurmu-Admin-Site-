@@ -7,7 +7,7 @@
     <meta name="referrer" content="strict-origin-when-cross-origin" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' https://www.gstatic.com https://apis.google.com https://www.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.google.com; frame-src 'self' https://*.firebaseapp.com https://accounts.google.com https://www.google.com https://recaptcha.google.com; object-src 'none'; base-uri 'self'; form-action 'self';"
+      content="default-src 'self'; script-src 'self' https://www.gstatic.com; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://firestore.googleapis.com https://www.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self';"
     />
     <title>Admin Access — Personal Control System</title>
     <link rel="icon" type="image/svg+xml" href="../favicon.svg" />
@@ -22,110 +22,270 @@
     <script src="../assets/js/theme-init.js"></script>
   </head>
   <body>
-    <!-- Dedicated Cyberpunk Google Administrator Gate -->
+    <!-- Dedicated Cyberpunk Email + Password Admin Gate -->
     <main id="auth-gate" class="auth-gate">
       <section class="auth-hud-card" aria-labelledby="auth-gate-title">
         <div>
-          <p class="auth-eyebrow">ADMIN ACCESS</p>
+          <p class="auth-eyebrow" id="auth-eyebrow-label">ADMIN ACCESS // AUTH</p>
           <h1 id="auth-gate-title" class="auth-title">PERSONAL CONTROL SYSTEM</h1>
-          <p class="auth-subtitle">AUTHORIZED PERSONNEL ONLY</p>
+          <p class="auth-subtitle" id="auth-subtitle-label">ADMINISTRATOR SIGN IN</p>
         </div>
 
         <div class="auth-divider"></div>
 
-        <div class="auth-mode-tabs" role="tablist" aria-label="Administrator verification method">
-          <button
-            type="button"
-            class="auth-mode-btn is-active"
-            data-auth-mode="phone"
-            role="tab"
-            aria-selected="true"
-          >
-            Mobile OTP
-          </button>
-          <button
-            type="button"
-            class="auth-mode-btn"
-            data-auth-mode="google"
-            role="tab"
-            aria-selected="false"
-          >
-            Google Account
-          </button>
-        </div>
-
         <div id="auth-status-banner" class="auth-status-banner" role="status" aria-live="polite" hidden></div>
 
-        <!-- Mobile Number SMS OTP Verification -->
-        <div id="auth-panel-phone" class="auth-mode-panel">
-          <form id="phone-otp-request-form" class="auth-form-stack" novalidate>
-            <div class="form-row">
-              <label for="admin-phone-input" class="form-label">Authorized Mobile Number</label>
-              <input
-                type="tel"
-                id="admin-phone-input"
-                class="form-input auth-mono-input"
-                autocomplete="tel"
-                placeholder="+91 XXXXXXXXXX"
-                maxlength="20"
-                required
-              />
-              <p class="field-hint">
-                Enter your authorized administrator mobile number to receive a 6-digit SMS verification code.
-              </p>
-            </div>
-            <div id="recaptcha-container"></div>
-            <button type="submit" id="send-otp-btn" class="google-btn">
-              <span>Send Verification OTP</span>
-            </button>
-          </form>
+        <p id="auth-loading-note" class="auth-copy">
+          Verifying administrator session &amp; backend security state...
+        </p>
 
-          <form id="phone-otp-verify-form" class="auth-form-stack" hidden novalidate>
-            <p class="otp-target-line" id="otp-target-label"></p>
-            <div class="form-row">
-              <label for="admin-otp-input" class="form-label">6-Digit OTP Code</label>
-              <input
-                type="text"
-                id="admin-otp-input"
-                class="form-input auth-otp-input"
-                inputmode="numeric"
-                pattern="[0-9]{6}"
-                maxlength="6"
-                autocomplete="one-time-code"
-                placeholder="000000"
-                required
-              />
-            </div>
-            <button type="submit" id="verify-otp-btn" class="google-btn">
-              <span>Verify OTP &amp; Access Dashboard</span>
-            </button>
-            <div class="otp-secondary-actions">
-              <button type="button" id="resend-otp-btn" class="btn btn-secondary btn-sm">Resend OTP</button>
-              <button type="button" id="change-phone-btn" class="btn btn-ghost btn-sm">Change Number</button>
-            </div>
-          </form>
+        <!-- Fail-Closed Configuration Required Notice (when ADMIN_EMAIL unset or ADMIN_PASSWORD_HASH invalid) -->
+        <div id="auth-config-panel" class="auth-form-stack" hidden>
+          <p class="otp-target-line">BACKEND CONFIGURATION REQUIRED</p>
+          <p class="auth-copy">
+            Administrator authentication is disabled until required server environment variables are configured cleanly. No hardcoded credentials are active.
+          </p>
+          <ul id="auth-config-list" class="manual-key-box"></ul>
+          <p class="field-hint">
+            Configure these variables in your server environment Secrets / Variables, then restart the server and reload this page.
+          </p>
         </div>
 
-        <!-- Authorized Google Account Sign-In -->
-        <div id="auth-panel-google" class="auth-mode-panel" hidden>
+        <!-- First-Time Administrator Password Setup (when ADMIN_EMAIL is set and no password has been claimed yet) -->
+        <form id="auth-setup-panel" class="auth-form-stack" hidden novalidate>
+          <p class="otp-target-line">FIRST-RUN PASSWORD SETUP</p>
           <p class="auth-copy">
-            Sign in with your authorized administrator Google account to manage portfolio records, publish projects, upload memories, write journal entries, and monitor active sessions.
+            Verify your configured administrator email and choose a strong password (at least 10 characters with uppercase, lowercase, and a number or symbol). It is hashed with bcrypt on the server.
           </p>
 
-          <button type="button" id="google-signin-btn" class="google-btn">
-            <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-              <path fill="currentColor" d="M21.8 12.2c0-.7-.1-1.4-.2-2H12v3.8h5.5c-.2 1.2-1 2.3-2 3v2.5h3.2c1.9-1.8 3.1-4.3 3.1-7.3z" />
-              <path fill="currentColor" d="M12 22c2.7 0 5-.9 6.7-2.5l-3.2-2.5c-.9.6-2.1 1-3.5 1-2.7 0-4.9-1.8-5.7-4.3H3v2.6C4.7 19.7 8.1 22 12 22z" />
-              <path fill="currentColor" d="M6.3 13.7c-.2-.6-.3-1.2-.3-1.7s.1-1.1.3-1.7V7.7H3C2.3 9 2 10.5 2 12s.3 3 1 4.3l3.3-2.6z" />
-              <path fill="currentColor" d="M12 6c1.5 0 2.8.5 3.9 1.5l2.9-2.9C17 2.9 14.7 2 12 2 8.1 2 4.7 4.3 3 7.7l3.3 2.6C7.1 7.8 9.3 6 12 6z" />
-            </svg>
-            <span>Continue with Google</span>
+          <div class="form-row">
+            <label for="setup-email-input" class="form-label">Administrator Email</label>
+            <input
+              type="email"
+              id="setup-email-input"
+              class="form-input"
+              autocomplete="username"
+              inputmode="email"
+              placeholder="admin@example.com"
+              required
+            />
+          </div>
+
+          <div class="form-row">
+            <label for="setup-password-input" class="form-label">Create Admin Password</label>
+            <div class="password-input-wrap">
+              <input
+                type="password"
+                id="setup-password-input"
+                class="form-input"
+                autocomplete="new-password"
+                minlength="10"
+                maxlength="128"
+                placeholder="At least 10 characters"
+                required
+              />
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm password-toggle-btn"
+                data-toggle-password="setup-password-input"
+                aria-pressed="false"
+                aria-label="Show password"
+              >
+                Show
+              </button>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <label for="setup-confirm-input" class="form-label">Confirm Password</label>
+            <div class="password-input-wrap">
+              <input
+                type="password"
+                id="setup-confirm-input"
+                class="form-input"
+                autocomplete="new-password"
+                minlength="10"
+                maxlength="128"
+                placeholder="Repeat password"
+                required
+              />
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm password-toggle-btn"
+                data-toggle-password="setup-confirm-input"
+                aria-pressed="false"
+                aria-label="Show password"
+              >
+                Show
+              </button>
+            </div>
+          </div>
+
+          <button type="submit" id="setup-submit-btn" class="auth-primary-btn">
+            <span>Set Admin Password &amp; Sign In</span>
           </button>
-        </div>
+        </form>
+
+        <!-- Primary Email + Password Sign-In Form -->
+        <form id="auth-login-panel" class="auth-form-stack" hidden novalidate>
+          <p class="auth-copy">
+            Sign in with your administrator email and password to manage your portfolio, memories, and journal drafts.
+          </p>
+
+          <div class="form-row">
+            <label for="login-email-input" class="form-label">Email Address</label>
+            <input
+              type="email"
+              id="login-email-input"
+              class="form-input"
+              autocomplete="username"
+              inputmode="email"
+              placeholder="you@example.com"
+              required
+            />
+          </div>
+
+          <div class="form-row">
+            <label for="login-password-input" class="form-label">Password</label>
+            <div class="password-input-wrap">
+              <input
+                type="password"
+                id="login-password-input"
+                class="form-input"
+                autocomplete="current-password"
+                maxlength="128"
+                placeholder="Enter your password"
+                required
+              />
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm password-toggle-btn"
+                data-toggle-password="login-password-input"
+                aria-pressed="false"
+                aria-label="Show password"
+              >
+                Show
+              </button>
+            </div>
+          </div>
+
+          <button type="submit" id="login-submit-btn" class="auth-primary-btn">
+            <span>Sign In</span>
+          </button>
+
+          <div class="auth-secondary-actions">
+            <button type="button" id="open-forgot-password-btn" class="btn btn-ghost btn-sm">
+              Forgot Password?
+            </button>
+          </div>
+        </form>
+
+        <!-- Forgot Password Request Panel -->
+        <form id="auth-forgot-panel" class="auth-form-stack" hidden novalidate>
+          <p class="otp-target-line">VERIFY EMAIL OWNERSHIP TO RESET</p>
+          <p class="auth-copy">
+            Enter your administrator email address. If it matches the configured administrator account, a single-use reset link expiring in 15 minutes will be sent to that inbox.
+          </p>
+
+          <p id="forgot-config-warning" class="field-hint" hidden>
+            Email delivery is not configured on the server yet (configure SMTP_HOST/SMTP_USER/SMTP_PASS or RESEND_API_KEY in server Secrets, or update ADMIN_PASSWORD_HASH).
+          </p>
+
+          <div class="form-row">
+            <label for="forgot-email-input" class="form-label">Administrator Email</label>
+            <input
+              type="email"
+              id="forgot-email-input"
+              class="form-input"
+              autocomplete="email"
+              inputmode="email"
+              placeholder="you@example.com"
+              required
+            />
+          </div>
+
+          <button type="submit" id="forgot-submit-btn" class="auth-primary-btn">
+            <span>Send Reset Link</span>
+          </button>
+
+          <div class="auth-secondary-actions">
+            <button type="button" id="back-to-login-from-forgot-btn" class="btn btn-ghost btn-sm">
+              &larr; Back to Sign In
+            </button>
+          </div>
+        </form>
+
+        <!-- Password Reset Completion Panel (from verified email ?resetToken=...) -->
+        <form id="auth-reset-panel" class="auth-form-stack" hidden novalidate>
+          <p class="otp-target-line">COMPLETE PASSWORD RESET</p>
+          <p class="auth-copy">
+            Choose a new strong password (at least 10 characters with uppercase, lowercase, and a number or symbol). All active sessions will be revoked upon update.
+          </p>
+
+          <div class="form-row">
+            <label for="reset-password-input" class="form-label">New Password</label>
+            <div class="password-input-wrap">
+              <input
+                type="password"
+                id="reset-password-input"
+                class="form-input"
+                autocomplete="new-password"
+                minlength="10"
+                maxlength="128"
+                placeholder="At least 10 characters"
+                required
+              />
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm password-toggle-btn"
+                data-toggle-password="reset-password-input"
+                aria-pressed="false"
+                aria-label="Show password"
+              >
+                Show
+              </button>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <label for="reset-confirm-input" class="form-label">Confirm New Password</label>
+            <div class="password-input-wrap">
+              <input
+                type="password"
+                id="reset-confirm-input"
+                class="form-input"
+                autocomplete="new-password"
+                minlength="10"
+                maxlength="128"
+                placeholder="Repeat new password"
+                required
+              />
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm password-toggle-btn"
+                data-toggle-password="reset-confirm-input"
+                aria-pressed="false"
+                aria-label="Show password"
+              >
+                Show
+              </button>
+            </div>
+          </div>
+
+          <button type="submit" id="reset-submit-btn" class="auth-primary-btn">
+            <span>Update Password</span>
+          </button>
+
+          <div class="auth-secondary-actions">
+            <button type="button" id="back-to-login-from-reset-btn" class="btn btn-ghost btn-sm">
+              &larr; Back to Sign In
+            </button>
+          </div>
+        </form>
 
         <div class="auth-footer-links">
           <a href="../" class="btn btn-ghost btn-sm">&larr; Public Portfolio</a>
-          <span class="field-hint">Firebase Auth (OTP / Google) Guard</span>
+          <span class="field-hint">bcrypt + HttpOnly Session</span>
         </div>
       </section>
     </main>
@@ -162,8 +322,8 @@
 
         <div class="sidebar-footer">
           <div class="user-summary">
-            <span class="user-label" id="sidebar-admin-role">Verified Admin</span>
-            <strong class="user-handle" id="sidebar-admin-email">Checking...</strong>
+            <span class="user-label" id="sidebar-admin-role">Authenticated Admin</span>
+            <strong class="user-handle" id="sidebar-admin-email">Portfolio Owner</strong>
           </div>
           <div class="sidebar-footer-actions">
             <a href="../" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">
@@ -296,10 +456,6 @@
                   <div class="form-row">
                     <label for="prof-email" class="form-label">Public Email</label>
                     <input type="email" id="prof-email" name="email" class="form-input" />
-                  </div>
-                  <div class="form-row">
-                    <label for="prof-github" class="form-label">GitHub Profile URL</label>
-                    <input type="url" id="prof-github" name="github" class="form-input" />
                   </div>
                   <div class="form-row">
                     <label for="prof-interests" class="form-label">Interests (comma-separated)</label>
@@ -924,20 +1080,32 @@
             <div class="panel-card form-stack">
               <div class="card-header-row">
                 <div>
-                  <h2 class="card-title">Security Posture &amp; Server Enforcement</h2>
-                  <p class="field-hint">Firebase Auth Google sign-in + server-side token, allowlist, CSRF, rate-limit, and HttpOnly session cookie verification.</p>
+                  <h2 class="card-title">Security Posture &amp; Sessions</h2>
+                  <p class="field-hint">Server-configured administrator allowlist, bcrypt password hashing, HttpOnly cookies, CSRF validation, and failed-login lockout.</p>
                 </div>
                 <button type="button" id="refresh-security-btn" class="btn btn-secondary btn-sm">Refresh Security Log</button>
               </div>
 
               <div class="overview-ledger">
                 <div class="ledger-row">
+                  <span class="ledger-label">Auth Stack</span>
+                  <span class="ledger-value" id="sec-auth-method">Email + Password (bcrypt)</span>
+                </div>
+                <div class="ledger-row">
                   <span class="ledger-label">Admin Allowlist Source</span>
                   <span class="ledger-value" id="sec-allowlist-source">—</span>
                 </div>
                 <div class="ledger-row">
+                  <span class="ledger-label">Password Hash Source</span>
+                  <span class="ledger-value" id="sec-password-source">—</span>
+                </div>
+                <div class="ledger-row">
+                  <span class="ledger-label">Reset Email Transport</span>
+                  <span class="ledger-value" id="sec-reset-email-status">—</span>
+                </div>
+                <div class="ledger-row">
                   <span class="ledger-label">Session Timeout</span>
-                  <span class="ledger-value" id="sec-session-ttl">60 min</span>
+                  <span class="ledger-value" id="sec-session-ttl">30 min</span>
                 </div>
                 <div class="ledger-row">
                   <span class="ledger-label">Active Sessions</span>
@@ -950,6 +1118,98 @@
               </div>
             </div>
 
+            <form id="change-password-form" class="panel-card form-stack" novalidate>
+              <div class="card-header-row">
+                <div>
+                  <h2 class="card-title">Change Administrator Password</h2>
+                  <p class="field-hint">Verify your current password to rotate the stored bcrypt hash and revoke all other active sessions.</p>
+                </div>
+              </div>
+
+              <p id="change-pw-env-notice" class="field-hint" hidden>
+                Your password is currently locked to the ADMIN_PASSWORD_HASH environment secret. Update or remove ADMIN_PASSWORD_HASH in your hosting Secrets to manage it here.
+              </p>
+
+              <div class="form-row">
+                <label for="change-current-password" class="form-label">Current Password</label>
+                <div class="password-input-wrap">
+                  <input
+                    type="password"
+                    id="change-current-password"
+                    class="form-input"
+                    autocomplete="current-password"
+                    maxlength="128"
+                    required
+                  />
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-sm password-toggle-btn"
+                    data-toggle-password="change-current-password"
+                    aria-pressed="false"
+                    aria-label="Show password"
+                  >
+                    Show
+                  </button>
+                </div>
+              </div>
+
+              <div class="form-grid-2">
+                <div class="form-row">
+                  <label for="change-new-password" class="form-label">New Password</label>
+                  <div class="password-input-wrap">
+                    <input
+                      type="password"
+                      id="change-new-password"
+                      class="form-input"
+                      autocomplete="new-password"
+                      minlength="10"
+                      maxlength="128"
+                      placeholder="At least 10 characters"
+                      required
+                    />
+                    <button
+                      type="button"
+                      class="btn btn-secondary btn-sm password-toggle-btn"
+                      data-toggle-password="change-new-password"
+                      aria-pressed="false"
+                      aria-label="Show password"
+                    >
+                      Show
+                    </button>
+                  </div>
+                </div>
+
+                <div class="form-row">
+                  <label for="change-confirm-password" class="form-label">Confirm New Password</label>
+                  <div class="password-input-wrap">
+                    <input
+                      type="password"
+                      id="change-confirm-password"
+                      class="form-input"
+                      autocomplete="new-password"
+                      minlength="10"
+                      maxlength="128"
+                      placeholder="Repeat new password"
+                      required
+                    />
+                    <button
+                      type="button"
+                      class="btn btn-secondary btn-sm password-toggle-btn"
+                      data-toggle-password="change-confirm-password"
+                      aria-pressed="false"
+                      aria-label="Show password"
+                    >
+                      Show
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="form-footer-actions">
+                <button type="submit" id="change-password-btn" class="btn btn-primary">Update Admin Password</button>
+              </div>
+            </form>
+
             <div class="panel-card form-stack">
               <div class="card-header-row">
                 <h2 class="card-title">Active Admin Sessions</h2>
@@ -960,7 +1220,7 @@
                   <thead>
                     <tr>
                       <th>Session ID</th>
-                      <th>Admin Email</th>
+                      <th>Identity</th>
                       <th>Issued</th>
                       <th>Expires</th>
                       <th>Action</th>
