@@ -19,6 +19,7 @@ const DEFAULT_BOOTSTRAP_ADMINS = [
   'mmanager268@gmail.com',
   'kalicharanmurmu23199@gmail.com',
 ];
+const DEFAULT_BOOTSTRAP_PHONES = ['+917001499325'];
 
 const SESSION_SIGNING_KEY =
   process.env.ADMIN_SESSION_SECRET ||
@@ -51,7 +52,10 @@ const adminAuth = getAuth(adminApp);
 interface SessionRecord {
   jti: string;
   uid: string;
+  provider: 'google.com' | 'phone';
+  identity: string;
   email: string;
+  phoneNumber: string;
   name: string;
   picture: string;
   csrfToken: string;
@@ -116,10 +120,68 @@ function getAllowedAdminEmails(): { emails: string[]; source: 'env' | 'runtime-d
   };
 }
 
+function getAllowedAdminPhones(): { phones: string[]; source: 'env' | 'runtime-default' } {
+  const raw = String(process.env.ADMIN_PHONE || '').trim();
+  if (raw) {
+    return {
+      phones: raw
+        .split(',')
+        .map((p) => p.trim().replace(/[\s()-]/g, ''))
+        .filter(Boolean),
+      source: 'env',
+    };
+  }
+  return {
+    phones: [...DEFAULT_BOOTSTRAP_PHONES],
+    source: 'runtime-default',
+  };
+}
+
 function isAllowedAdminEmail(email: string | undefined): boolean {
   if (!email) return false;
   const { emails } = getAllowedAdminEmails();
   return emails.includes(email.trim().toLowerCase());
+}
+
+function isAllowedAdminPhone(phone: string | undefined): boolean {
+  if (!phone) return false;
+  const clean = phone.trim().replace(/[\s()-]/g, '');
+  const { phones } = getAllowedAdminPhones();
+  return phones.includes(clean);
+}
+
+function verifyDecodedAdminIdentity(decoded: any): {
+  ok: boolean;
+  reason?: string;
+  provider?: 'google.com' | 'phone';
+  identity?: string;
+  email?: string;
+  phoneNumber?: string;
+} {
+  const provider = decoded?.firebase?.sign_in_provider;
+  if (provider === 'google.com') {
+    const email = String(decoded.email || '').trim().toLowerCase();
+    if (!decoded.email_verified) {
+      return { ok: false, reason: 'Verified Google account sign-in is required.' };
+    }
+    if (!isAllowedAdminEmail(email)) {
+      return { ok: false, reason: 'Access denied. This Google account is not authorized as administrator.' };
+    }
+    return { ok: true, provider: 'google.com', identity: email, email, phoneNumber: '' };
+  }
+
+  if (provider === 'phone') {
+    const phoneNumber = String(decoded.phone_number || '').trim().replace(/[\s()-]/g, '');
+    if (!phoneNumber) {
+      return { ok: false, reason: 'Verified mobile phone OTP is required.' };
+    }
+    if (!isAllowedAdminPhone(phoneNumber)) {
+      return { ok: false, reason: 'Access denied. This mobile number is not authorized as administrator.' };
+    }
+    return { ok: true, provider: 'phone', identity: phoneNumber, email: '', phoneNumber };
+  }
+
+  return { ok: false, reason: 'Verified Google account or authorized Mobile OTP sign-in is required.' };
 }
 
 function checkRateLimit(bucketMap: Map<string, number[]>, key: string, maxRequests: number, windowMs: number): { allowed: boolean; retryAfterSec: number } {
@@ -285,7 +347,11 @@ function extractVerifiedSession(req: Request): SessionRecord | null {
     activeSessions.delete(decoded.jti);
     return null;
   }
-  if (!isAllowedAdminEmail(record.email)) {
+  const stillAllowed =
+    record.provider === 'phone'
+      ? isAllowedAdminPhone(record.phoneNumber)
+      : isAllowedAdminEmail(record.email);
+  if (!stillAllowed) {
     revokedJtis.add(record.jti);
     activeSessions.delete(record.jti);
     return null;
@@ -447,19 +513,16 @@ async function startServer() {
 
     try {
       const decoded = await adminAuth.verifyIdToken(idToken);
-      const provider = decoded.firebase?.sign_in_provider;
-      const email = String(decoded.email || '').trim().toLowerCase();
-
-      if (!decoded.email_verified || provider !== 'google.com') {
-        recordSecurityEvent('login_attempt', 'blocked', 'Unverified or non-Google provider rejected', req);
-        res.status(403).json({ error: 'Verified Google account sign-in is required.' });
-        return;
-      }
-
-      if (!isAllowedAdminEmail(email)) {
+      const check = verifyDecodedAdminIdentity(decoded);
+      if (!check.ok || !check.provider || !check.identity) {
         checkRateLimit(failedAuthBuckets, `login_fail:${ip}`, 5, 15 * 60 * 1000);
-        recordSecurityEvent('unauthorized_account', 'blocked', `Rejected non-allowlisted Google account (${decoded.uid})`, req);
-        res.status(403).json({ error: 'Access denied. This Google account is not authorized as administrator.' });
+        recordSecurityEvent(
+          'unauthorized_account',
+          'blocked',
+          check.reason || `Rejected non-allowlisted account (${decoded.uid})`,
+          req
+        );
+        res.status(403).json({ error: check.reason || 'Access denied.' });
         return;
       }
 
@@ -469,8 +532,11 @@ async function startServer() {
       const session: SessionRecord = {
         jti,
         uid: decoded.uid,
-        email,
-        name: String(decoded.name || email),
+        provider: check.provider,
+        identity: check.identity,
+        email: check.email || '',
+        phoneNumber: check.phoneNumber || '',
+        name: String(decoded.name || check.identity),
         picture: String(decoded.picture || ''),
         csrfToken,
         issuedAt: now,
@@ -482,7 +548,12 @@ async function startServer() {
       activeSessions.set(jti, session);
       const signed = signToken({ jti, uid: decoded.uid, exp: session.expiresAt });
       emitSessionCookie(req, res, signed, Math.floor(SESSION_TTL_MS / 1000));
-      recordSecurityEvent('admin_login', 'allowed', `Authenticated Google admin (${decoded.uid})`, req);
+      recordSecurityEvent(
+        'admin_login',
+        'allowed',
+        `Authenticated ${check.provider} admin (${decoded.uid})`,
+        req
+      );
 
       const { source } = getAllowedAdminEmails();
       res.json({
@@ -492,7 +563,10 @@ async function startServer() {
         session: {
           jti: session.jti,
           uid: session.uid,
+          provider: session.provider,
+          identity: session.identity,
           email: session.email,
+          phoneNumber: session.phoneNumber,
           name: session.name,
           picture: session.picture,
           issuedAt: session.issuedAt,
@@ -520,7 +594,10 @@ async function startServer() {
       session: {
         jti: session.jti,
         uid: session.uid,
+        provider: session.provider,
+        identity: session.identity,
         email: session.email,
+        phoneNumber: session.phoneNumber,
         name: session.name,
         picture: session.picture,
         issuedAt: session.issuedAt,
@@ -550,9 +627,11 @@ async function startServer() {
   app.get('/api/admin/security', requireAdminSession, (req, res) => {
     const current = (req as any).adminSession as SessionRecord;
     const { source, emails } = getAllowedAdminEmails();
+    const { phones } = getAllowedAdminPhones();
     const sessions = Array.from(activeSessions.values()).map((s) => ({
       jti: s.jti,
-      email: s.email,
+      email: s.identity || s.email || s.phoneNumber,
+      provider: s.provider,
       issuedAt: s.issuedAt,
       expiresAt: s.expiresAt,
       uaSummary: s.uaSummary,
@@ -562,7 +641,7 @@ async function startServer() {
 
     res.json({
       allowlistSource: source,
-      configuredAdminCount: emails.length,
+      configuredAdminCount: emails.length + phones.length,
       sessionTtlMinutes: Math.round(SESSION_TTL_MS / 60000),
       activeSessions: sessions,
       revokedCount: revokedJtis.size,
@@ -616,7 +695,8 @@ async function startServer() {
     let decoded;
     try {
       decoded = await adminAuth.verifyIdToken(idToken);
-      if (!decoded.email_verified || decoded.uid !== session.uid || !isAllowedAdminEmail(decoded.email)) {
+      const check = verifyDecodedAdminIdentity(decoded);
+      if (!check.ok || decoded.uid !== session.uid) {
         res.status(403).json({ error: 'Token identity mismatch or unauthorized account.' });
         return;
       }
@@ -724,7 +804,8 @@ async function startServer() {
 
     try {
       const decoded = await adminAuth.verifyIdToken(idToken);
-      if (!decoded.email_verified || decoded.uid !== session.uid || !isAllowedAdminEmail(decoded.email)) {
+      const check = verifyDecodedAdminIdentity(decoded);
+      if (!check.ok || decoded.uid !== session.uid) {
         res.status(403).json({ error: 'Unauthorized delete attempt.' });
         return;
       }

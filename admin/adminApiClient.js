@@ -1,19 +1,26 @@
 import {
   doc,
+  getDoc,
   setDoc,
   deleteDoc,
   serverTimestamp,
 } from 'https://www.gstatic.com/firebasejs/11.4.0/firebase-firestore.js';
 import {
+  createRecaptchaVerifier,
   getFirebaseContext,
   handleFirestoreError,
   OperationType,
+  sendPhoneOtpCode,
   signInWithGooglePopup,
   signOutFirebase,
 } from '../assets/js/firebaseClient.js';
 
 export const ALLOWED_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 export const MAX_UPLOAD_BYTES = 2.5 * 1024 * 1024;
+
+// SHA-256 digest of the authorized E.164 admin phone number (avoids exposing raw number in client bundle;
+// authoritative verification is strictly enforced in Firestore Security Rules and server.ts).
+const AUTHORIZED_PHONE_SHA256 = '87219c2348efa2b666ec39298cc632a6598b6ef9c5ca2a12a1d459b4d4b9bf05';
 
 const MIME_TO_EXT = {
   'image/jpeg': 'jpg',
@@ -22,6 +29,7 @@ const MIME_TO_EXT = {
 };
 
 let csrfTokenMemory = '';
+let activeRecaptchaVerifier = null;
 
 export function setCsrfToken(token) {
   csrfTokenMemory = String(token || '');
@@ -29,6 +37,106 @@ export function setCsrfToken(token) {
 
 export function getCsrfToken() {
   return csrfTokenMemory;
+}
+
+export function normalizeAdminPhoneNumber(rawInput) {
+  const stripped = String(rawInput || '').trim().replace(/[\s()-]/g, '');
+  if (!stripped) {
+    throw new Error('Please enter your mobile number.');
+  }
+
+  let normalized = stripped;
+  if (/^[6-9]\d{9}$/.test(stripped)) {
+    normalized = `+91${stripped}`;
+  } else if (/^91[6-9]\d{9}$/.test(stripped)) {
+    normalized = `+${stripped}`;
+  } else if (/^0[6-9]\d{9}$/.test(stripped)) {
+    normalized = `+91${stripped.slice(1)}`;
+  }
+
+  if (!/^\+[1-9]\d{7,14}$/.test(normalized)) {
+    throw new Error('Enter a valid mobile number with country code (for example +91 XXXXXXXXXX).');
+  }
+  return normalized;
+}
+
+export function maskPhoneNumber(e164) {
+  const str = String(e164 || '');
+  if (str.length < 7) return str;
+  return `${str.slice(0, 3)} ${'•'.repeat(Math.max(4, str.length - 7))}${str.slice(-4)}`;
+}
+
+async function sha256Hex(value) {
+  if (typeof crypto === 'undefined' || !crypto.subtle) {
+    return null;
+  }
+  const encoded = new TextEncoder().encode(value);
+  const digest = await crypto.subtle.digest('SHA-256', encoded);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+async function assertAuthorizedAdminPhonePrecheck(e164Phone) {
+  const digest = await sha256Hex(e164Phone);
+  if (digest && digest !== AUTHORIZED_PHONE_SHA256) {
+    throw new Error('Access denied. This mobile number is not authorized for administrator OTP login.');
+  }
+}
+
+export function clearRecaptchaWidget() {
+  if (activeRecaptchaVerifier) {
+    try {
+      activeRecaptchaVerifier.clear();
+    } catch {
+      // Ignore if already cleared
+    }
+    activeRecaptchaVerifier = null;
+  }
+  if (typeof document !== 'undefined') {
+    const container = document.getElementById('recaptcha-container');
+    if (container) {
+      container.replaceChildren();
+    }
+  }
+}
+
+export function formatFirebaseAuthError(err) {
+  const code = String(err?.code || '');
+  const msg = String(err?.message || '');
+  const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+
+  if (code === 'auth/unauthorized-domain' || msg.includes('auth/unauthorized-domain')) {
+    return `Domain "${host}" is not authorized in Firebase Authentication. Add "${host}" in Firebase Console -> Authentication -> Settings -> Authorized domains, then retry.`;
+  }
+  if (code === 'auth/operation-not-allowed' || msg.includes('auth/operation-not-allowed')) {
+    return 'Phone OTP sign-in is not enabled yet in Firebase Console. Open Authentication -> Sign-in method -> Phone -> Enable, then retry.';
+  }
+  if (code === 'auth/billing-not-enabled' || msg.includes('auth/billing-not-enabled')) {
+    return 'Live SMS OTP in Firebase requires the Blaze billing plan, OR you can add your authorized mobile number under Firebase Console -> Authentication -> Sign-in method -> Phone -> Phone numbers for testing for free OTP testing.';
+  }
+  if (code === 'auth/captcha-check-failed' || msg.includes('auth/captcha-check-failed')) {
+    return `reCAPTCHA verification failed for "${host}". Confirm this domain is listed in Firebase Authorized domains and retry.`;
+  }
+  if (code === 'auth/invalid-phone-number' || msg.includes('auth/invalid-phone-number')) {
+    return 'Invalid mobile number format. Include your country code (e.g. +91 XXXXXXXXXX).';
+  }
+  if (code === 'auth/invalid-verification-code' || msg.includes('auth/invalid-verification-code')) {
+    return 'Incorrect 6-digit OTP code. Check the SMS code and try again.';
+  }
+  if (code === 'auth/code-expired' || msg.includes('auth/code-expired')) {
+    return 'This OTP code has expired. Click Resend OTP to request a new code.';
+  }
+  if (code === 'auth/too-many-requests' || code === 'auth/quota-exceeded' || msg.includes('too-many-requests')) {
+    return 'Too many OTP attempts. Please wait a few minutes before requesting another SMS code.';
+  }
+  if (code === 'auth/popup-blocked' || msg.includes('auth/popup-blocked')) {
+    return 'Google sign-in popup was blocked by Chrome. Allow popups for this site and click Continue with Google again.';
+  }
+  if (code === 'auth/popup-closed-by-user' || msg.includes('auth/popup-closed-by-user')) {
+    return 'Google sign-in popup was closed before completing login.';
+  }
+  return msg || 'Authentication failed.';
 }
 
 async function apiRequest(url, options = {}) {
@@ -48,40 +156,47 @@ async function apiRequest(url, options = {}) {
   });
 
   let data = null;
-  try {
-    data = await resp.json();
-  } catch {
-    data = null;
+  const contentType = resp.headers.get('content-type') || '';
+  if (contentType.includes('application/json')) {
+    try {
+      data = await resp.json();
+    } catch {
+      data = null;
+    }
   }
 
   if (!resp.ok) {
     const err = new Error(data?.error || `Request failed (${resp.status}).`);
     err.status = resp.status;
     err.data = data;
+    err.staticUnavailable = !data && (resp.status === 404 || resp.status === 405);
     throw err;
   }
 
   return data;
 }
 
-export async function checkServerSession() {
+export async function verifyStaticFirestoreAdminAccess(user) {
+  const hasVerifiedEmail = Boolean(user?.email && user?.emailVerified);
+  const hasVerifiedPhone = Boolean(user?.phoneNumber);
+  if (!user || (!hasVerifiedEmail && !hasVerifiedPhone)) {
+    throw new Error('Verified Google account or Mobile OTP sign-in is required.');
+  }
+  const { db } = await getFirebaseContext('..');
   try {
-    const res = await apiRequest('/api/admin/session', { method: 'GET' });
-    if (res?.csrfToken) setCsrfToken(res.csrfToken);
-    return res;
-  } catch {
-    setCsrfToken('');
-    return { authenticated: false };
+    // admin_private/{docKey} requires isAdmin() in firestore.rules even when absent
+    await getDoc(doc(db, 'admin_private', 'workspace'));
+    return true;
+  } catch (err) {
+    const msg = String(err?.message || '').toLowerCase();
+    if (msg.includes('permission') || err?.code === 'permission-denied') {
+      throw new Error('Access denied. This account is not authorized as administrator in Firestore rules.');
+    }
+    throw err;
   }
 }
 
-export async function signInAdminWithGoogle() {
-  const credential = await signInWithGooglePopup('..');
-  const user = credential?.user;
-  if (!user) {
-    throw new Error('Google sign-in did not return a user account.');
-  }
-
+async function exchangeTokenForAdminSession(user) {
   const idToken = await user.getIdToken(true);
   try {
     const sessionRes = await apiRequest('/api/admin/session', {
@@ -94,23 +209,124 @@ export async function signInAdminWithGoogle() {
     if (sessionRes?.csrfToken) {
       setCsrfToken(sessionRes.csrfToken);
     }
-    return { user, sessionRes };
+    return { user, sessionRes, staticMode: false };
   } catch (err) {
-    // Reject unauthorized Google account immediately and sign out client auth state
+    if (err?.staticUnavailable) {
+      try {
+        await verifyStaticFirestoreAdminAccess(user);
+        return {
+          user,
+          staticMode: true,
+          sessionRes: {
+            authenticated: true,
+            staticMode: true,
+            session: {
+              uid: user.uid,
+              email: user.email || '',
+              phoneNumber: user.phoneNumber || '',
+            },
+          },
+        };
+      } catch (staticErr) {
+        await signOutFirebase('..').catch(() => {});
+        setCsrfToken('');
+        throw staticErr;
+      }
+    }
     await signOutFirebase('..').catch(() => {});
     setCsrfToken('');
     throw err;
   }
 }
 
+export async function checkServerSession() {
+  try {
+    const res = await apiRequest('/api/admin/session', { method: 'GET' });
+    if (res?.csrfToken) setCsrfToken(res.csrfToken);
+    return res;
+  } catch (err) {
+    setCsrfToken('');
+    return {
+      authenticated: false,
+      staticMode: Boolean(err?.staticUnavailable),
+    };
+  }
+}
+
+export async function sendAdminPhoneOtp(rawPhone, recaptchaContainerId = 'recaptcha-container') {
+  const e164Phone = normalizeAdminPhoneNumber(rawPhone);
+  await assertAuthorizedAdminPhonePrecheck(e164Phone);
+
+  clearRecaptchaWidget();
+  try {
+    activeRecaptchaVerifier = await createRecaptchaVerifier(
+      recaptchaContainerId,
+      { size: 'invisible' },
+      '..'
+    );
+    const confirmationResult = await sendPhoneOtpCode(e164Phone, activeRecaptchaVerifier, '..');
+    return {
+      confirmationResult,
+      e164Phone,
+      maskedPhone: maskPhoneNumber(e164Phone),
+    };
+  } catch (authErr) {
+    clearRecaptchaWidget();
+    throw new Error(formatFirebaseAuthError(authErr));
+  }
+}
+
+export async function confirmAdminPhoneOtp(confirmationResult, otpCode) {
+  if (!confirmationResult) {
+    throw new Error('Request an OTP verification code first.');
+  }
+  const cleanCode = String(otpCode || '').trim().replace(/\s+/g, '');
+  if (!/^\d{6}$/.test(cleanCode)) {
+    throw new Error('Enter the valid 6-digit numeric OTP code.');
+  }
+
+  let credential;
+  try {
+    credential = await confirmationResult.confirm(cleanCode);
+  } catch (authErr) {
+    throw new Error(formatFirebaseAuthError(authErr));
+  } finally {
+    clearRecaptchaWidget();
+  }
+
+  const user = credential?.user;
+  if (!user) {
+    throw new Error('OTP verification did not return an authenticated user.');
+  }
+
+  return exchangeTokenForAdminSession(user);
+}
+
+export async function signInAdminWithGoogle() {
+  let credential;
+  try {
+    credential = await signInWithGooglePopup('..');
+  } catch (authErr) {
+    throw new Error(formatFirebaseAuthError(authErr));
+  }
+
+  const user = credential?.user;
+  if (!user) {
+    throw new Error('Google sign-in did not return a user account.');
+  }
+
+  return exchangeTokenForAdminSession(user);
+}
+
 export async function logoutAdmin() {
+  clearRecaptchaWidget();
   try {
     await apiRequest('/api/admin/logout', {
       method: 'POST',
       body: JSON.stringify({}),
     });
   } catch {
-    // Proceed with Firebase signOut even if backend session already expired
+    // Proceed with Firebase signOut even if backend session already expired or static hosting
   } finally {
     setCsrfToken('');
     await signOutFirebase('..').catch(() => {});
@@ -131,13 +347,13 @@ export async function revokeAdminSession(payload) {
 /**
  * Persists a document through the server-verified admin endpoint (validating
  * HttpOnly session cookie + CSRF + fresh Firebase ID token), falling back to
- * hardened Firestore Security Rules ONLY if running purely static without an API.
+ * hardened Firestore Security Rules when hosted statically (e.g. GitHub Pages).
  */
 export async function saveAdminDocument(collection, docId, data, { isCreate = false } = {}) {
   const { auth, db } = await getFirebaseContext('..');
   const user = auth.currentUser;
   if (!user) {
-    throw new Error('Administrator sign-in expired. Please continue with Google again.');
+    throw new Error('Administrator sign-in expired. Please sign in again.');
   }
 
   const idToken = await user.getIdToken();
@@ -150,8 +366,7 @@ export async function saveAdminDocument(collection, docId, data, { isCreate = fa
       body: JSON.stringify({ collection, docId, data, isCreate }),
     });
   } catch (apiErr) {
-    if (apiErr?.status === 404) {
-      // Static GitHub Pages fallback protected directly by firestore.rules
+    if (apiErr?.staticUnavailable || apiErr?.status === 404 || apiErr?.status === 405) {
       try {
         const ref = doc(db, collection, docId);
         const payload = {
@@ -186,7 +401,7 @@ export async function deleteAdminDocument(collection, docId) {
       body: JSON.stringify({ collection, docId }),
     });
   } catch (apiErr) {
-    if (apiErr?.status === 404) {
+    if (apiErr?.staticUnavailable || apiErr?.status === 404 || apiErr?.status === 405) {
       try {
         await deleteDoc(doc(db, collection, docId));
         return { ok: true };
@@ -205,7 +420,9 @@ export async function syncLocalPublicJson(file, data) {
       body: JSON.stringify({ file, data }),
     });
   } catch (err) {
-    if (err?.status === 404) return { ok: false, staticMode: true };
+    if (err?.staticUnavailable || err?.status === 404 || err?.status === 405) {
+      return { ok: false, staticMode: true };
+    }
     throw err;
   }
 }
@@ -215,20 +432,27 @@ export async function uploadAdminImage(folder, file, prefix = 'img') {
   const filename = buildSuggestedImageFilename(prefix, optimized.ext);
   const base64 = await blobToBase64(optimized.blob);
 
-  const res = await apiRequest('/api/admin/upload', {
-    method: 'POST',
-    body: JSON.stringify({
-      folder,
-      filename,
-      base64,
-    }),
-  });
+  try {
+    const res = await apiRequest('/api/admin/upload', {
+      method: 'POST',
+      body: JSON.stringify({
+        folder,
+        filename,
+        base64,
+      }),
+    });
 
-  return {
-    path: res.path,
-    filename,
-    optimized,
-  };
+    return {
+      path: res.path,
+      filename,
+      optimized,
+    };
+  } catch (err) {
+    if (err?.staticUnavailable || err?.status === 404 || err?.status === 405) {
+      throw new Error('Direct file upload requires the Node server or Cloud Functions; on static GitHub Pages, commit the image under assets/images/ and enter its path.');
+    }
+    throw err;
+  }
 }
 
 function blobToBase64(blob) {

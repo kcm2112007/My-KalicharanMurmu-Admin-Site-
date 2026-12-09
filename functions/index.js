@@ -22,6 +22,14 @@ function getAllowedAdmins() {
     .filter(Boolean);
 }
 
+function getAllowedAdminPhones() {
+  const raw = String(process.env.ADMIN_PHONE || '+917001499325');
+  return raw
+    .split(',')
+    .map((p) => p.trim().replace(/[\s()-]/g, ''))
+    .filter(Boolean);
+}
+
 function getAllowedOrigins() {
   return String(process.env.ALLOWED_ORIGIN || '')
     .split(',')
@@ -48,14 +56,26 @@ async function verifyAdminRequest(req) {
   }
   const idToken = authHeader.slice(7).trim();
   const decoded = await getAuth().verifyIdToken(idToken, true);
-  if (!decoded.email_verified || decoded.firebase?.sign_in_provider !== 'google.com') {
-    throw Object.assign(new Error('Verified Google account required.'), { status: 403 });
+  const provider = decoded.firebase?.sign_in_provider;
+
+  if (provider === 'google.com') {
+    const admins = getAllowedAdmins();
+    if (!decoded.email_verified || admins.length === 0 || !admins.includes(String(decoded.email || '').toLowerCase())) {
+      throw Object.assign(new Error('This Google account is not authorized.'), { status: 403 });
+    }
+    return decoded;
   }
-  const admins = getAllowedAdmins();
-  if (admins.length === 0 || !admins.includes(String(decoded.email || '').toLowerCase())) {
-    throw Object.assign(new Error('This Google account is not authorized.'), { status: 403 });
+
+  if (provider === 'phone') {
+    const phones = getAllowedAdminPhones();
+    const cleanPhone = String(decoded.phone_number || '').trim().replace(/[\s()-]/g, '');
+    if (!cleanPhone || !phones.includes(cleanPhone)) {
+      throw Object.assign(new Error('This mobile number is not authorized.'), { status: 403 });
+    }
+    return decoded;
   }
-  return decoded;
+
+  throw Object.assign(new Error('Verified Google account or authorized Mobile OTP required.'), { status: 403 });
 }
 
 exports.adminGateway = onRequest({ cors: false }, async (req, res) => {

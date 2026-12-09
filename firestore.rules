@@ -23,16 +23,32 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function isVerifiedEmail() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+    function isVerifiedGoogleAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && (
+          request.auth.token.email == 'mmanager268@gmail.com' ||
+          request.auth.token.email == 'kalicharanmurmu23199@gmail.com'
+        );
+    }
+
+    function isVerifiedPhoneAdmin() {
+      return isSignedIn()
+        && request.auth.token.firebase.sign_in_provider == 'phone'
+        && request.auth.token.phone_number == '+917001499325';
+    }
+
+    function isRegisteredAdmin() {
+      return isSignedIn()
+        && (
+          request.auth.token.email_verified == true ||
+          request.auth.token.firebase.sign_in_provider == 'phone'
+        )
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
 
     function isAdmin() {
-      return isVerifiedEmail() && (
-        request.auth.token.email == 'mmanager268@gmail.com' ||
-        request.auth.token.email == 'kalicharanmurmu23199@gmail.com' ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-      );
+      return isVerifiedGoogleAdmin() || isVerifiedPhoneAdmin() || isRegisteredAdmin();
     }
 
     function isSafeStringList(arr, maxLen, maxItemLen) {

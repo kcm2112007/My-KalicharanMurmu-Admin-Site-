@@ -11,15 +11,19 @@ import { renderArticleContentInto } from '../assets/js/journalService.js';
 import { initMemoryViewer } from '../assets/js/memoryViewer.js';
 import {
   checkServerSession,
+  clearRecaptchaWidget,
+  confirmAdminPhoneOtp,
   deleteAdminDocument,
   downloadTextFile,
   fetchSecurityOverview,
   logoutAdmin,
   revokeAdminSession,
   saveAdminDocument,
+  sendAdminPhoneOtp,
   signInAdminWithGoogle,
   syncLocalPublicJson,
   uploadAdminImage,
+  verifyStaticFirestoreAdminAccess,
 } from './adminApiClient.js';
 import { createDigitalPresenceManager } from './digitalPresenceManager.js';
 import { createJournalManager } from './journalManager.js';
@@ -45,6 +49,9 @@ let journalManager = null;
 let digitalPresenceManager = null;
 let viewerInstance = null;
 let isInteractiveSignIn = false;
+let pendingOtpConfirmation = null;
+let pendingOtpPhone = '';
+let otpResendTimer = null;
 
 const state = {
   authenticated: false,
@@ -112,8 +119,13 @@ function showDashboardShell() {
   document.getElementById('auth-gate')?.setAttribute('hidden', '');
   document.getElementById('admin-app')?.removeAttribute('hidden');
   const emailEl = document.getElementById('sidebar-admin-email');
+  const roleEl = document.getElementById('sidebar-admin-role');
+  const isPhoneAuth = Boolean(state.adminUser?.phoneNumber && !state.adminUser?.email);
+  if (roleEl) {
+    roleEl.textContent = isPhoneAuth ? 'Verified Mobile OTP' : 'Verified Google Admin';
+  }
   if (emailEl) {
-    emailEl.textContent = state.adminUser?.email || 'Verified Google Admin';
+    emailEl.textContent = state.adminUser?.email || state.adminUser?.phoneNumber || 'Verified Admin';
   }
 }
 
@@ -302,6 +314,32 @@ async function refreshSecurityPanel({ silent = false } = {}) {
     renderSecurityPanel();
     if (!silent) showToast('Security & session ledger refreshed.');
   } catch (err) {
+    if (err?.staticUnavailable || err?.status === 404 || err?.status === 405) {
+      state.security = {
+        allowlistSource: 'firestore-rules',
+        sessionTtlMinutes: 60,
+        activeSessions: [
+          {
+            jti: state.adminUser?.uid || 'firebase-auth',
+            email: state.adminUser?.email || 'Verified Google Admin',
+            issuedAt: Date.now(),
+            expiresAt: Date.now() + 60 * 60 * 1000,
+            current: true,
+          },
+        ],
+        revokedCount: 0,
+        events: [
+          {
+            timestamp: new Date().toISOString(),
+            type: 'static_firebase_rbac',
+            outcome: 'allowed',
+            detail: 'Static hosting detected — Firebase Auth + firestore.rules enforce admin access.',
+          },
+        ],
+      };
+      renderSecurityPanel();
+      return;
+    }
     if (err?.status === 401 || err?.status === 403) {
       await signOutFirebase('..').catch(() => {});
       showAuthGate('Your administrator session expired. Please sign in again.', 'error');
@@ -1174,7 +1212,148 @@ function openJournalPreviewModal(entry) {
   modal.hidden = false;
 }
 
+function switchAuthMode(mode) {
+  const isPhone = mode !== 'google';
+  document.querySelectorAll('.auth-mode-btn[data-auth-mode]').forEach((btn) => {
+    const active = btn.getAttribute('data-auth-mode') === (isPhone ? 'phone' : 'google');
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-selected', active ? 'true' : 'false');
+  });
+  const phonePanel = document.getElementById('auth-panel-phone');
+  const googlePanel = document.getElementById('auth-panel-google');
+  if (phonePanel) phonePanel.hidden = !isPhone;
+  if (googlePanel) googlePanel.hidden = isPhone;
+  setAuthStatus('', 'info');
+}
+
+function startOtpResendCooldown(seconds = 30) {
+  const resendBtn = document.getElementById('resend-otp-btn');
+  if (!resendBtn) return;
+  if (otpResendTimer) window.clearInterval(otpResendTimer);
+  let remaining = seconds;
+  resendBtn.disabled = true;
+  resendBtn.textContent = `Resend OTP (${remaining}s)`;
+  otpResendTimer = window.setInterval(() => {
+    remaining -= 1;
+    if (remaining <= 0) {
+      window.clearInterval(otpResendTimer);
+      otpResendTimer = null;
+      resendBtn.disabled = false;
+      resendBtn.textContent = 'Resend OTP';
+    } else {
+      resendBtn.textContent = `Resend OTP (${remaining}s)`;
+    }
+  }, 1000);
+}
+
+function resetPhoneOtpFlow() {
+  pendingOtpConfirmation = null;
+  pendingOtpPhone = '';
+  if (otpResendTimer) {
+    window.clearInterval(otpResendTimer);
+    otpResendTimer = null;
+  }
+  clearRecaptchaWidget();
+  const stepPhone = document.getElementById('phone-otp-request-form');
+  const stepCode = document.getElementById('phone-otp-verify-form');
+  const otpInput = document.getElementById('admin-otp-input');
+  const resendBtn = document.getElementById('resend-otp-btn');
+  if (stepPhone) stepPhone.hidden = false;
+  if (stepCode) stepCode.hidden = true;
+  if (otpInput) otpInput.value = '';
+  if (resendBtn) {
+    resendBtn.disabled = false;
+    resendBtn.textContent = 'Resend OTP';
+  }
+}
+
 function bindEvents() {
+  // Auth mode tabs (Mobile OTP vs Google)
+  document.querySelectorAll('.auth-mode-btn[data-auth-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => switchAuthMode(btn.getAttribute('data-auth-mode')));
+  });
+
+  // Mobile OTP Step 1: Request SMS OTP
+  const otpRequestForm = document.getElementById('phone-otp-request-form');
+  const sendOtpBtn = document.getElementById('send-otp-btn');
+  const phoneInput = document.getElementById('admin-phone-input');
+  otpRequestForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!sendOtpBtn || !phoneInput) return;
+    sendOtpBtn.disabled = true;
+    setAuthStatus('Validating mobile number & preparing SMS OTP...', 'loading');
+    try {
+      const result = await sendAdminPhoneOtp(phoneInput.value, 'recaptcha-container');
+      pendingOtpConfirmation = result.confirmationResult;
+      pendingOtpPhone = result.e164Phone;
+
+      const stepCode = document.getElementById('phone-otp-verify-form');
+      const targetLabel = document.getElementById('otp-target-label');
+      const otpInput = document.getElementById('admin-otp-input');
+      if (targetLabel) {
+        targetLabel.textContent = `Code sent to ${result.maskedPhone}`;
+      }
+      otpRequestForm.hidden = true;
+      if (stepCode) stepCode.hidden = false;
+      setAuthStatus('Enter the 6-digit SMS OTP sent to your mobile number.', 'success');
+      startOtpResendCooldown(30);
+      otpInput?.focus();
+    } catch (err) {
+      setAuthStatus(err.message || 'Could not send verification OTP.', 'error');
+    } finally {
+      sendOtpBtn.disabled = false;
+    }
+  });
+
+  // Mobile OTP Step 2: Verify 6-digit OTP
+  const otpVerifyForm = document.getElementById('phone-otp-verify-form');
+  const verifyOtpBtn = document.getElementById('verify-otp-btn');
+  const otpInput = document.getElementById('admin-otp-input');
+  otpVerifyForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!verifyOtpBtn || !otpInput) return;
+    verifyOtpBtn.disabled = true;
+    isInteractiveSignIn = true;
+    setAuthStatus('Verifying OTP & checking administrator allowlist...', 'loading');
+    try {
+      const { user } = await confirmAdminPhoneOtp(pendingOtpConfirmation, otpInput.value);
+      resetPhoneOtpFlow();
+      state.adminUser = user;
+      setAuthStatus('OTP verified. Opening Personal Control System...', 'success');
+      showDashboardShell();
+      await loadAllWorkspaceData({ showNotice: false });
+      showToast(`Signed in via OTP (${user.phoneNumber || 'Verified Mobile'})`);
+    } catch (err) {
+      setAuthStatus(err.message || 'OTP verification failed.', 'error');
+    } finally {
+      isInteractiveSignIn = false;
+      verifyOtpBtn.disabled = false;
+    }
+  });
+
+  // Mobile OTP: Resend / Change Number
+  document.getElementById('resend-otp-btn')?.addEventListener('click', async () => {
+    if (!pendingOtpPhone) return;
+    const resendBtn = document.getElementById('resend-otp-btn');
+    if (resendBtn) resendBtn.disabled = true;
+    setAuthStatus('Requesting a new SMS OTP...', 'loading');
+    try {
+      const result = await sendAdminPhoneOtp(pendingOtpPhone, 'recaptcha-container');
+      pendingOtpConfirmation = result.confirmationResult;
+      setAuthStatus(`New 6-digit OTP sent to ${result.maskedPhone}.`, 'success');
+      startOtpResendCooldown(30);
+    } catch (err) {
+      setAuthStatus(err.message || 'Could not resend OTP.', 'error');
+      if (resendBtn) resendBtn.disabled = false;
+    }
+  });
+
+  document.getElementById('change-phone-btn')?.addEventListener('click', () => {
+    resetPhoneOtpFlow();
+    setAuthStatus('', 'info');
+    document.getElementById('admin-phone-input')?.focus();
+  });
+
   // Dedicated Google Sign-In Gate
   const signInBtn = document.getElementById('google-signin-btn');
   signInBtn?.addEventListener('click', async () => {
@@ -1183,6 +1362,7 @@ function bindEvents() {
     setAuthStatus('Verifying Google account credentials & administrative allowlist...', 'loading');
     try {
       const { user } = await signInAdminWithGoogle();
+      resetPhoneOtpFlow();
       state.adminUser = user;
       setAuthStatus('Authorization verified. Opening Personal Control System...', 'success');
       showDashboardShell();
@@ -1198,6 +1378,7 @@ function bindEvents() {
 
   // Logout triggers
   const handleLogout = async () => {
+    resetPhoneOtpFlow();
     await logoutAdmin();
     showAuthGate('You have been securely logged out.', 'info');
   };
@@ -1576,7 +1757,7 @@ async function bootAdmin() {
       return;
     }
 
-    // Verify existing Firebase user against server-side admin allowlist if no cookie yet
+    // Verify existing Firebase user against server-side admin allowlist or static Firestore rules
     try {
       const idToken = await user.getIdToken();
       const resp = await fetch('/api/admin/session', {
@@ -1589,18 +1770,26 @@ async function bootAdmin() {
         },
         body: JSON.stringify({}),
       });
+      if (resp.status === 404 || resp.status === 405) {
+        await verifyStaticFirestoreAdminAccess(user);
+        state.adminUser = user;
+        showDashboardShell();
+        await loadAllWorkspaceData({ showNotice: false });
+        return;
+      }
       if (!resp.ok) {
         await signOutFirebase('..').catch(() => {});
         const data = await resp.json().catch(() => ({}));
-        showAuthGate(data?.error || 'Unauthorized Google account rejected.', 'error');
+        showAuthGate(data?.error || 'Unauthorized administrator account rejected.', 'error');
         return;
       }
       await checkServerSession();
       state.adminUser = user;
       showDashboardShell();
       await loadAllWorkspaceData({ showNotice: false });
-    } catch {
-      showAuthGate('Please click Continue with Google to start a verified administrator session.', 'info');
+    } catch (err) {
+      await signOutFirebase('..').catch(() => {});
+      showAuthGate(err?.message || 'Please verify via Mobile OTP or Google Sign-In to start an administrator session.', 'error');
     }
   }, '..');
 }

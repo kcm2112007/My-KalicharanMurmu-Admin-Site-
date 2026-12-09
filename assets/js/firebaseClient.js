@@ -2,7 +2,9 @@ import { initializeApp, getApps, getApp } from 'https://www.gstatic.com/firebase
 import {
   getAuth,
   GoogleAuthProvider,
+  RecaptchaVerifier,
   onAuthStateChanged,
+  signInWithPhoneNumber,
   signInWithPopup,
   signOut,
 } from 'https://www.gstatic.com/firebasejs/11.4.0/firebase-auth.js';
@@ -38,12 +40,14 @@ export function handleFirestoreError(error, operationType, path) {
       userId: user?.uid || null,
       email: user?.email || null,
       emailVerified: user?.emailVerified ?? null,
+      phoneNumber: user?.phoneNumber || null,
       isAnonymous: user?.isAnonymous ?? null,
       tenantId: user?.tenantId || null,
       providerInfo:
         user?.providerData?.map((provider) => ({
           providerId: provider.providerId || null,
           email: provider.email || null,
+          phoneNumber: provider.phoneNumber || null,
         })) || [],
     },
     operationType,
@@ -105,6 +109,19 @@ export async function getFirebaseContext(rootPrefix = '.') {
 export async function signInWithGooglePopup(rootPrefix = '..') {
   const { auth, googleProvider } = await getFirebaseContext(rootPrefix);
   return signInWithPopup(auth, googleProvider);
+}
+
+export async function createRecaptchaVerifier(containerOrId, options = {}, rootPrefix = '..') {
+  const { auth } = await getFirebaseContext(rootPrefix);
+  return new RecaptchaVerifier(auth, containerOrId, {
+    size: 'invisible',
+    ...options,
+  });
+}
+
+export async function sendPhoneOtpCode(phoneNumber, appVerifier, rootPrefix = '..') {
+  const { auth } = await getFirebaseContext(rootPrefix);
+  return signInWithPhoneNumber(auth, phoneNumber, appVerifier);
 }
 
 export async function signOutFirebase(rootPrefix = '..') {
