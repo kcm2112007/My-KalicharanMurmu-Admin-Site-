@@ -44,6 +44,7 @@ let memoryManager = null;
 let journalManager = null;
 let digitalPresenceManager = null;
 let viewerInstance = null;
+let isInteractiveSignIn = false;
 
 const state = {
   authenticated: false,
@@ -198,15 +199,25 @@ async function persistSiteDoc(docKey, localFileName, payload, syncDataOverride =
 async function saveCollectionEntry(collection, entry, localSyncFile, localData) {
   const trackingKey = `${collection}/${entry.id}`;
   const isCreate = !state.firestoreDocIds.has(trackingKey);
-  await saveAdminDocument(
-    collection,
-    entry.id,
-    {
-      ...entry,
-      authorId: state.adminUser?.uid || '',
-    },
-    { isCreate }
-  );
+  let firestorePayload = {
+    ...entry,
+    authorId: state.adminUser?.uid || '',
+  };
+
+  if (collection === 'memories') {
+    const { publishedAt, ...rest } = firestorePayload;
+    firestorePayload = {
+      ...rest,
+      publishedDate: rest.publishedDate || publishedAt || '',
+    };
+  } else if (collection === 'projects') {
+    firestorePayload = {
+      ...firestorePayload,
+      published: firestorePayload.published !== false,
+    };
+  }
+
+  await saveAdminDocument(collection, entry.id, firestorePayload, { isCreate });
   state.firestoreDocIds.add(trackingKey);
 
   if (localSyncFile) {
@@ -1168,6 +1179,7 @@ function bindEvents() {
   const signInBtn = document.getElementById('google-signin-btn');
   signInBtn?.addEventListener('click', async () => {
     signInBtn.disabled = true;
+    isInteractiveSignIn = true;
     setAuthStatus('Verifying Google account credentials & administrative allowlist...', 'loading');
     try {
       const { user } = await signInAdminWithGoogle();
@@ -1179,6 +1191,7 @@ function bindEvents() {
     } catch (err) {
       setAuthStatus(err.message || 'Sign-in failed or account not authorized.', 'error');
     } finally {
+      isInteractiveSignIn = false;
       signInBtn.disabled = false;
     }
   });
@@ -1544,14 +1557,19 @@ async function bootAdmin() {
     return;
   }
 
-  const serverSess = await checkServerSession();
   await subscribeAuthState(async (user) => {
+    if (isInteractiveSignIn) return;
     if (!user) {
       showAuthGate('', 'info');
       return;
     }
 
-    if (serverSess?.authenticated && serverSess.session?.uid === user.uid) {
+    if (state.authenticated && state.adminUser?.uid === user.uid) {
+      return;
+    }
+
+    const liveSess = await checkServerSession();
+    if (liveSess?.authenticated && liveSess.session?.uid === user.uid) {
       state.adminUser = user;
       showDashboardShell();
       await loadAllWorkspaceData({ showNotice: false });

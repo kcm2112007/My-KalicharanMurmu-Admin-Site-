@@ -15,7 +15,10 @@ const SESSION_COOKIE_NAME = 'portfolio_admin_session';
 const SESSION_TTL_MS = 60 * 60 * 1000; // 60 minutes
 const MAX_JSON_BODY = '2mb';
 const MAX_UPLOAD_BYTES = 2.5 * 1024 * 1024;
-const DEFAULT_BOOTSTRAP_ADMIN = 'mmanager268@gmail.com';
+const DEFAULT_BOOTSTRAP_ADMINS = [
+  'mmanager268@gmail.com',
+  'kalicharanmurmu23199@gmail.com',
+];
 
 const SESSION_SIGNING_KEY =
   process.env.ADMIN_SESSION_SECRET ||
@@ -108,7 +111,7 @@ function getAllowedAdminEmails(): { emails: string[]; source: 'env' | 'runtime-d
     };
   }
   return {
-    emails: [DEFAULT_BOOTSTRAP_ADMIN.toLowerCase()],
+    emails: DEFAULT_BOOTSTRAP_ADMINS.map((e) => e.toLowerCase()),
     source: 'runtime-default',
   };
 }
