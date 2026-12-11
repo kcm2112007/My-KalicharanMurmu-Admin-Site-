@@ -1,0 +1,20 @@
+{
+  "name": "portfolio-admin-functions",
+  "private": true,
+  "description": "Firebase Cloud Functions backend for administrator token verification and GitHub portfolio content updates",
+  "type": "module",
+  "main": "index.js",
+  "engines": {
+    "node": "20"
+  },
+  "scripts": {
+    "lint": "node --check index.js && node --check handler.js && node --check githubClient.js",
+    "serve": "firebase emulators:start --only functions",
+    "deploy": "firebase deploy --only functions"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "firebase-admin": "^13.2.0",
+    "firebase-functions": "^6.3.2"
+  }
+}

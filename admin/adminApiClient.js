@@ -1,5 +1,17 @@
+import { resolveAdminApiUrl } from '../assets/js/config.js';
+import {
+  changeSignedInAdminPassword,
+  getFirebaseContext,
+  getFreshAdminIdToken,
+  sendAdminPasswordReset,
+  signInAdminWithEmailPassword,
+  signOutAdmin,
+  subscribeAuthState,
+} from '../assets/js/firebaseClient.js';
+
 export const ALLOWED_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 export const MAX_UPLOAD_BYTES = 2.5 * 1024 * 1024;
+const REQUEST_TIMEOUT_MS = 12000;
 
 const MIME_TO_EXT = {
   'image/jpeg': 'jpg',
@@ -7,33 +19,115 @@ const MIME_TO_EXT = {
   'image/webp': 'webp',
 };
 
-// Strictly kept in JS memory (never localStorage or sessionStorage);
-// session identity lives solely inside the server-issued HttpOnly cookie.
-let csrfTokenMemory = '';
+let resolvedBackendUrl = '';
 
-export function setCsrfToken(token = '') {
-  csrfTokenMemory = String(token || '');
-}
+export async function initializeAdminClient() {
+  let firebaseReady = false;
+  let firebaseConfig = null;
+  let configError = '';
 
-export function clearCsrfToken() {
-  csrfTokenMemory = '';
-}
-
-async function apiRequest(url, options = {}) {
-  const headers = new Headers(options.headers || {});
-  headers.set('X-Requested-With', 'PortfolioAdmin');
-  if (csrfTokenMemory) {
-    headers.set('X-CSRF-Token', csrfTokenMemory);
+  try {
+    const ctx = await getFirebaseContext('..');
+    firebaseReady = true;
+    firebaseConfig = ctx.config;
+  } catch (err) {
+    configError = err instanceof Error ? err.message : 'Could not initialize Firebase.';
   }
+
+  resolvedBackendUrl = resolveAdminApiUrl(firebaseConfig);
+  const backendConfigured = Boolean(resolvedBackendUrl);
+
+  const missingItems = [];
+  if (!firebaseReady) {
+    missingItems.push(configError || 'Valid Firebase web config in firebase-applet-config.json');
+  }
+  if (!backendConfigured) {
+    missingItems.push(
+      'Deployed HTTPS Firebase Cloud Functions URL in assets/js/config.js (CLOUD_FUNCTIONS_CONFIG.adminApiUrl)'
+    );
+  }
+
+  return {
+    firebaseReady,
+    backendConfigured,
+    adminApiUrl: resolvedBackendUrl,
+    missingItems,
+  };
+}
+
+export function getResolvedAdminApiUrl() {
+  return resolvedBackendUrl;
+}
+
+export async function observeAdminAuthState(callback) {
+  return subscribeAuthState(callback, '..');
+}
+
+async function apiRequest(endpointPath, options = {}, { retriedOn401 = false } = {}) {
+  if (!resolvedBackendUrl) {
+    const err = new Error(
+      'Firebase Cloud Functions endpoint is not configured yet. Deploy functions/ and set CLOUD_FUNCTIONS_CONFIG.adminApiUrl in assets/js/config.js.'
+    );
+    err.code = 'BACKEND_URL_MISSING';
+    err.status = 503;
+    throw err;
+  }
+
+  const token = await getFreshAdminIdToken(Boolean(options.forceTokenRefresh), '..');
+  if (!token) {
+    const err = new Error('Administrator sign-in required.');
+    err.code = 'UNAUTHENTICATED';
+    err.status = 401;
+    throw err;
+  }
+
+  const headers = new Headers(options.headers || {});
+  headers.set('Authorization', `Bearer ${token}`);
+  headers.set('X-Requested-With', 'PortfolioAdmin');
   if (options.body && !(options.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
 
-  const resp = await fetch(url, {
-    credentials: 'include',
-    ...options,
-    headers,
-  });
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), options.timeoutMs || REQUEST_TIMEOUT_MS);
+
+  let resp;
+  try {
+    resp = await fetch(`${resolvedBackendUrl}${endpointPath}`, {
+      method: options.method || 'GET',
+      body: options.body,
+      headers,
+      mode: 'cors',
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+  } catch (networkErr) {
+    window.clearTimeout(timeoutId);
+    if (networkErr?.name === 'AbortError') {
+      const timeoutErr = new Error(
+        'Backend verification timed out after 12 seconds. Check that your Cloud Function is deployed and reachable.'
+      );
+      timeoutErr.isTimeout = true;
+      timeoutErr.status = 504;
+      throw timeoutErr;
+    }
+    const fetchErr = new Error(
+      'Unable to reach the Firebase Cloud Functions backend. Verify the deployed HTTPS URL and ALLOWED_ORIGINS CORS secret.'
+    );
+    fetchErr.isNetworkError = true;
+    fetchErr.status = 503;
+    throw fetchErr;
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
+
+  if (resp.status === 401 && !retriedOn401) {
+    return apiRequest(
+      endpointPath,
+      { ...options, forceTokenRefresh: true },
+      { retriedOn401: true }
+    );
+  }
 
   let data = null;
   const contentType = resp.headers.get('content-type') || '';
@@ -46,149 +140,58 @@ async function apiRequest(url, options = {}) {
   }
 
   if (!resp.ok) {
-    const err = new Error(data?.error || `Request failed (${resp.status}).`);
+    const err = new Error(data?.error || `Backend verification failed (HTTP ${resp.status}).`);
     err.status = resp.status;
     err.data = data;
-    err.staticUnavailable = !data && (resp.status === 404 || resp.status === 405);
     throw err;
   }
 
   return data;
 }
 
-export async function checkAuthStatus() {
-  try {
-    const res = await apiRequest('/api/admin/auth/status', { method: 'GET' });
-    if (res?.csrfToken) {
-      setCsrfToken(res.csrfToken);
-    } else {
-      clearCsrfToken();
-    }
-    return {
-      authenticated: Boolean(res?.authenticated),
-      backendReady: res?.backendReady !== false,
-      adminEmailConfigured: Boolean(res?.adminEmailConfigured),
-      setupRequired: Boolean(res?.setupRequired),
-      passwordSource: res?.passwordSource || 'none',
-      passwordResetEmailConfigured: Boolean(res?.passwordResetEmailConfigured),
-      missingConfig: Array.isArray(res?.missingConfig) ? res.missingConfig : [],
-      invalidConfig: Array.isArray(res?.invalidConfig) ? res.invalidConfig : [],
-      email: res?.email || '',
-      session: res?.session || null,
-      staticMode: false,
-    };
-  } catch (err) {
-    clearCsrfToken();
-    return {
-      authenticated: false,
-      backendReady: false,
-      adminEmailConfigured: false,
-      setupRequired: false,
-      passwordSource: 'none',
-      passwordResetEmailConfigured: false,
-      missingConfig: [],
-      invalidConfig: [],
-      email: '',
-      session: null,
-      staticMode: Boolean(err?.staticUnavailable),
-    };
-  }
+export async function verifyCurrentAdminSession() {
+  return apiRequest('/session', { method: 'GET', forceTokenRefresh: true });
 }
 
-export async function setupAdminPassword(email, password) {
-  try {
-    const res = await apiRequest('/api/admin/auth/setup', {
-      method: 'POST',
-      body: JSON.stringify({ email, password }),
-    });
-    if (res?.csrfToken) {
-      setCsrfToken(res.csrfToken);
-    }
-    return res;
-  } catch (err) {
-    if (err?.staticUnavailable) {
-      throw new Error(
-        'Administrator authentication requires the Node/Express portfolio server (`npm start`). Static hosting cannot verify credentials securely.'
-      );
-    }
-    throw err;
-  }
-}
-
-export async function loginWithEmailPassword(email, password) {
-  try {
-    const res = await apiRequest('/api/admin/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({ email, password }),
-    });
-    if (res?.csrfToken) {
-      setCsrfToken(res.csrfToken);
-    }
-    return res;
-  } catch (err) {
-    if (err?.staticUnavailable) {
-      throw new Error(
-        'Administrator authentication requires the Node/Express portfolio server (`npm start`). Static hosting cannot verify credentials securely.'
-      );
-    }
-    throw err;
-  }
+export async function signInWithEmailAndPassword(email, password) {
+  return signInAdminWithEmailPassword(email, password, '..');
 }
 
 export async function requestPasswordReset(email) {
-  return apiRequest('/api/admin/auth/forgot-password', {
-    method: 'POST',
-    body: JSON.stringify({ email }),
-  });
-}
-
-export async function confirmPasswordReset(token, newPassword) {
-  return apiRequest('/api/admin/auth/reset-password', {
-    method: 'POST',
-    body: JSON.stringify({ token, newPassword }),
-  });
+  await sendAdminPasswordReset(email, '..');
+  return {
+    ok: true,
+    message:
+      'If an administrator account exists for that email address, Firebase has sent a password reset link.',
+  };
 }
 
 export async function changeAdminPassword(currentPassword, newPassword) {
-  return apiRequest('/api/admin/auth/change-password', {
-    method: 'POST',
-    body: JSON.stringify({ currentPassword, newPassword }),
-  });
+  await changeSignedInAdminPassword(currentPassword, newPassword, '..');
+  return { ok: true };
 }
 
 export async function logoutAdmin() {
   try {
-    await apiRequest('/api/admin/auth/logout', {
-      method: 'POST',
-      body: JSON.stringify({}),
-    });
+    await signOutAdmin('..');
   } catch {
-    // Proceed cleanly even if session already expired
-  } finally {
-    clearCsrfToken();
+    // Proceed cleanly even if Firebase state was already cleared
   }
 }
 
 export async function loadAdminWorkspace() {
-  return apiRequest('/api/admin/workspace', { method: 'GET' });
+  return apiRequest('/workspace', { method: 'GET' });
 }
 
 export async function syncLocalPublicJson(file, data) {
-  return apiRequest('/api/admin/local-sync', {
+  return apiRequest('/local-sync', {
     method: 'POST',
     body: JSON.stringify({ file, data }),
   });
 }
 
 export async function fetchSecurityOverview() {
-  return apiRequest('/api/admin/security', { method: 'GET' });
-}
-
-export async function revokeAdminSession(payload) {
-  return apiRequest('/api/admin/sessions/revoke', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
+  return apiRequest('/security', { method: 'GET' });
 }
 
 export async function uploadAdminImage(folder, file, prefix = 'img') {
@@ -196,8 +199,9 @@ export async function uploadAdminImage(folder, file, prefix = 'img') {
   const filename = buildSuggestedImageFilename(prefix, optimized.ext);
   const base64 = await blobToBase64(optimized.blob);
 
-  const res = await apiRequest('/api/admin/upload', {
+  const res = await apiRequest('/upload', {
     method: 'POST',
+    timeoutMs: 25000,
     body: JSON.stringify({
       folder,
       filename,

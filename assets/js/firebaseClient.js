@@ -1,5 +1,15 @@
 import { initializeApp, getApps, getApp } from 'https://www.gstatic.com/firebasejs/11.4.0/firebase-app.js';
 import {
+  EmailAuthProvider,
+  getAuth,
+  onAuthStateChanged,
+  reauthenticateWithCredential,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signOut,
+  updatePassword,
+} from 'https://www.gstatic.com/firebasejs/11.4.0/firebase-auth.js';
+import {
   getFirestore,
   doc,
   collection,
@@ -31,6 +41,40 @@ export function handleFirestoreError(error, operationType, path) {
   throw new Error(JSON.stringify(errInfo));
 }
 
+export function formatFirebaseAuthError(error) {
+  const code = String(error?.code || '');
+  switch (code) {
+    case 'auth/invalid-email':
+      return 'Enter a valid email address.';
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+      return 'Invalid email address or password.';
+    case 'auth/user-disabled':
+      return 'This Firebase account has been disabled.';
+    case 'auth/too-many-requests':
+      return 'Too many failed attempts. Wait a few minutes before trying again.';
+    case 'auth/operation-not-allowed':
+      return 'Email/Password sign-in is not enabled in Firebase Authentication yet. Enable it in Firebase Console → Authentication → Sign-in method.';
+    case 'auth/unauthorized-domain': {
+      const host = typeof window !== 'undefined' ? window.location?.hostname : '';
+      return host
+        ? `Domain "${host}" is not authorized in Firebase Authentication. Add it in Firebase Console → Authentication → Settings → Authorized domains.`
+        : 'This domain is not authorized in Firebase Authentication.';
+    }
+    case 'auth/network-request-failed':
+      return 'Network error reaching Firebase Authentication. Check your internet connection and retry.';
+    case 'auth/weak-password':
+      return 'Password is too weak. Use at least 10 characters with mixed letters, numbers, or symbols.';
+    case 'auth/requires-recent-login':
+      return 'For security, sign out and sign back in before changing your password.';
+    default:
+      return error instanceof Error && error.message
+        ? error.message
+        : 'Authentication request failed.';
+  }
+}
+
 async function testConnection(db) {
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
@@ -52,11 +96,17 @@ export async function getFirebaseContext(rootPrefix = '.') {
       throw new Error(`Could not load Firebase config (${resp.status}).`);
     }
     const cfg = await resp.json();
-    if (!cfg?.projectId || String(cfg.projectId).includes('remixed-project-id')) {
+    if (
+      !cfg?.projectId ||
+      !cfg?.apiKey ||
+      !cfg?.authDomain ||
+      String(cfg.projectId).includes('remixed-project-id')
+    ) {
       throw new Error('Firebase project configuration is not initialized.');
     }
 
     const app = getApps().length ? getApp() : initializeApp(cfg);
+    const auth = getAuth(app);
     const db = cfg.firestoreDatabaseId
       ? getFirestore(app, cfg.firestoreDatabaseId)
       : getFirestore(app);
@@ -65,13 +115,75 @@ export async function getFirebaseContext(rootPrefix = '.') {
       testConnection(db);
     }
 
-    return { app, db, config: cfg };
+    return { app, auth, db, config: cfg };
   })().catch((err) => {
     cachedContextPromise = null;
     throw err;
   });
 
   return cachedContextPromise;
+}
+
+export async function subscribeAuthState(callback, rootPrefix = '.') {
+  const { auth } = await getFirebaseContext(rootPrefix);
+  return onAuthStateChanged(auth, callback);
+}
+
+export async function signInAdminWithEmailPassword(email, password, rootPrefix = '.') {
+  const { auth } = await getFirebaseContext(rootPrefix);
+  try {
+    const cred = await signInWithEmailAndPassword(auth, String(email || '').trim(), String(password || ''));
+    return cred.user;
+  } catch (err) {
+    const friendly = new Error(formatFirebaseAuthError(err));
+    friendly.code = err?.code || '';
+    throw friendly;
+  }
+}
+
+export async function sendAdminPasswordReset(email, rootPrefix = '.') {
+  const { auth } = await getFirebaseContext(rootPrefix);
+  try {
+    await sendPasswordResetEmail(auth, String(email || '').trim());
+  } catch (err) {
+    const code = String(err?.code || '');
+    // Prevent user enumeration for missing email addresses while surfacing configuration errors
+    if (code === 'auth/user-not-found') {
+      return;
+    }
+    const friendly = new Error(formatFirebaseAuthError(err));
+    friendly.code = code;
+    throw friendly;
+  }
+}
+
+export async function signOutAdmin(rootPrefix = '.') {
+  const { auth } = await getFirebaseContext(rootPrefix);
+  await signOut(auth);
+}
+
+export async function getFreshAdminIdToken(forceRefresh = true, rootPrefix = '.') {
+  const { auth } = await getFirebaseContext(rootPrefix);
+  const user = auth.currentUser;
+  if (!user) return '';
+  return user.getIdToken(forceRefresh);
+}
+
+export async function changeSignedInAdminPassword(currentPassword, newPassword, rootPrefix = '.') {
+  const { auth } = await getFirebaseContext(rootPrefix);
+  const user = auth.currentUser;
+  if (!user || !user.email) {
+    throw new Error('Administrator session unavailable. Sign in again to change your password.');
+  }
+  try {
+    const credential = EmailAuthProvider.credential(user.email, String(currentPassword || ''));
+    await reauthenticateWithCredential(user, credential);
+    await updatePassword(user, String(newPassword || ''));
+  } catch (err) {
+    const friendly = new Error(formatFirebaseAuthError(err));
+    friendly.code = err?.code || '';
+    throw friendly;
+  }
 }
 
 /**

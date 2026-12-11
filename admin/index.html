@@ -7,7 +7,7 @@
     <meta name="referrer" content="strict-origin-when-cross-origin" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' https://www.gstatic.com; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://firestore.googleapis.com https://www.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self';"
+      content="default-src 'self'; script-src 'self' https://www.gstatic.com; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://firestore.googleapis.com https://www.gstatic.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://*.cloudfunctions.net https://*.a.run.app; object-src 'none'; base-uri 'self'; form-action 'self';"
     />
     <title>Admin Access — Personal Control System</title>
     <link rel="icon" type="image/svg+xml" href="../favicon.svg" />
@@ -35,101 +35,31 @@
 
         <div id="auth-status-banner" class="auth-status-banner" role="status" aria-live="polite" hidden></div>
 
-        <p id="auth-loading-note" class="auth-copy">
-          Verifying administrator session &amp; backend security state...
-        </p>
-
-        <!-- Fail-Closed Configuration Required Notice (when ADMIN_EMAIL unset or ADMIN_PASSWORD_HASH invalid) -->
-        <div id="auth-config-panel" class="auth-form-stack" hidden>
-          <p class="otp-target-line">BACKEND CONFIGURATION REQUIRED</p>
-          <p class="auth-copy">
-            Administrator authentication is disabled until required server environment variables are configured cleanly. No hardcoded credentials are active.
-          </p>
-          <ul id="auth-config-list" class="manual-key-box"></ul>
-          <p class="field-hint">
-            Configure these variables in your server environment Secrets / Variables, then restart the server and reload this page.
+        <div id="auth-loading-panel" class="auth-form-stack">
+          <p id="auth-loading-note" class="auth-copy">
+            Verifying Firebase authentication &amp; backend authorization...
           </p>
         </div>
 
-        <!-- First-Time Administrator Password Setup (when ADMIN_EMAIL is set and no password has been claimed yet) -->
-        <form id="auth-setup-panel" class="auth-form-stack" hidden novalidate>
-          <p class="otp-target-line">FIRST-RUN PASSWORD SETUP</p>
+        <!-- Fail-Closed Configuration Required Notice (when Cloud Function URL or Firebase web config is missing) -->
+        <div id="auth-config-panel" class="auth-form-stack" hidden>
+          <p class="otp-target-line">CLOUD FUNCTIONS CONFIGURATION REQUIRED</p>
           <p class="auth-copy">
-            Verify your configured administrator email and choose a strong password (at least 10 characters with uppercase, lowercase, and a number or symbol). It is hashed with bcrypt on the server.
+            This static portfolio cannot verify administrator credentials or update repository content until your Firebase Cloud Functions backend URL is configured.
           </p>
-
-          <div class="form-row">
-            <label for="setup-email-input" class="form-label">Administrator Email</label>
-            <input
-              type="email"
-              id="setup-email-input"
-              class="form-input"
-              autocomplete="username"
-              inputmode="email"
-              placeholder="admin@example.com"
-              required
-            />
-          </div>
-
-          <div class="form-row">
-            <label for="setup-password-input" class="form-label">Create Admin Password</label>
-            <div class="password-input-wrap">
-              <input
-                type="password"
-                id="setup-password-input"
-                class="form-input"
-                autocomplete="new-password"
-                minlength="10"
-                maxlength="128"
-                placeholder="At least 10 characters"
-                required
-              />
-              <button
-                type="button"
-                class="btn btn-secondary btn-sm password-toggle-btn"
-                data-toggle-password="setup-password-input"
-                aria-pressed="false"
-                aria-label="Show password"
-              >
-                Show
-              </button>
-            </div>
-          </div>
-
-          <div class="form-row">
-            <label for="setup-confirm-input" class="form-label">Confirm Password</label>
-            <div class="password-input-wrap">
-              <input
-                type="password"
-                id="setup-confirm-input"
-                class="form-input"
-                autocomplete="new-password"
-                minlength="10"
-                maxlength="128"
-                placeholder="Repeat password"
-                required
-              />
-              <button
-                type="button"
-                class="btn btn-secondary btn-sm password-toggle-btn"
-                data-toggle-password="setup-confirm-input"
-                aria-pressed="false"
-                aria-label="Show password"
-              >
-                Show
-              </button>
-            </div>
-          </div>
-
-          <button type="submit" id="setup-submit-btn" class="auth-primary-btn">
-            <span>Set Admin Password &amp; Sign In</span>
+          <ul id="auth-config-list" class="manual-key-box"></ul>
+          <p class="field-hint">
+            Deploy the <code>functions/</code> backend with Firebase CLI, paste the HTTPS URL into <code>assets/js/config.js</code>, and push your changes.
+          </p>
+          <button type="button" id="config-retry-btn" class="auth-primary-btn">
+            <span>Retry Configuration Check</span>
           </button>
-        </form>
+        </div>
 
-        <!-- Primary Email + Password Sign-In Form -->
+        <!-- Primary Email + Password Sign-In Form (Firebase Authentication) -->
         <form id="auth-login-panel" class="auth-form-stack" hidden novalidate>
           <p class="auth-copy">
-            Sign in with your administrator email and password to manage your portfolio, memories, and journal drafts.
+            Sign in with your Firebase administrator email and password to access the Control System.
           </p>
 
           <div class="form-row">
@@ -180,15 +110,11 @@
           </div>
         </form>
 
-        <!-- Forgot Password Request Panel -->
+        <!-- Forgot Password Request Panel (Firebase sendPasswordResetEmail) -->
         <form id="auth-forgot-panel" class="auth-form-stack" hidden novalidate>
-          <p class="otp-target-line">VERIFY EMAIL OWNERSHIP TO RESET</p>
+          <p class="otp-target-line">FIREBASE PASSWORD RESET</p>
           <p class="auth-copy">
-            Enter your administrator email address. If it matches the configured administrator account, a single-use reset link expiring in 15 minutes will be sent to that inbox.
-          </p>
-
-          <p id="forgot-config-warning" class="field-hint" hidden>
-            Email delivery is not configured on the server yet (configure SMTP_HOST/SMTP_USER/SMTP_PASS or RESEND_API_KEY in server Secrets, or update ADMIN_PASSWORD_HASH).
+            Enter your administrator email address. Firebase Authentication will send a password reset link if the account exists.
           </p>
 
           <div class="form-row">
@@ -215,77 +141,36 @@
           </div>
         </form>
 
-        <!-- Password Reset Completion Panel (from verified email ?resetToken=...) -->
-        <form id="auth-reset-panel" class="auth-form-stack" hidden novalidate>
-          <p class="otp-target-line">COMPLETE PASSWORD RESET</p>
+        <!-- Unauthorized Account Panel (403 from Cloud Functions allowlist check) -->
+        <div id="auth-unauthorized-panel" class="auth-form-stack" hidden>
+          <p class="otp-target-line">ACCESS DENIED // UNAUTHORIZED ACCOUNT</p>
           <p class="auth-copy">
-            Choose a new strong password (at least 10 characters with uppercase, lowercase, and a number or symbol). All active sessions will be revoked upon update.
+            You signed in as <strong id="unauthorized-account-label" class="mono-meta">unknown</strong>, but this account is not authorized in the backend administrator allowlist.
           </p>
-
-          <div class="form-row">
-            <label for="reset-password-input" class="form-label">New Password</label>
-            <div class="password-input-wrap">
-              <input
-                type="password"
-                id="reset-password-input"
-                class="form-input"
-                autocomplete="new-password"
-                minlength="10"
-                maxlength="128"
-                placeholder="At least 10 characters"
-                required
-              />
-              <button
-                type="button"
-                class="btn btn-secondary btn-sm password-toggle-btn"
-                data-toggle-password="reset-password-input"
-                aria-pressed="false"
-                aria-label="Show password"
-              >
-                Show
-              </button>
-            </div>
-          </div>
-
-          <div class="form-row">
-            <label for="reset-confirm-input" class="form-label">Confirm New Password</label>
-            <div class="password-input-wrap">
-              <input
-                type="password"
-                id="reset-confirm-input"
-                class="form-input"
-                autocomplete="new-password"
-                minlength="10"
-                maxlength="128"
-                placeholder="Repeat new password"
-                required
-              />
-              <button
-                type="button"
-                class="btn btn-secondary btn-sm password-toggle-btn"
-                data-toggle-password="reset-confirm-input"
-                aria-pressed="false"
-                aria-label="Show password"
-              >
-                Show
-              </button>
-            </div>
-          </div>
-
-          <button type="submit" id="reset-submit-btn" class="auth-primary-btn">
-            <span>Update Password</span>
+          <button type="button" id="unauthorized-signout-btn" class="auth-primary-btn">
+            <span>Sign Out &amp; Try Another Account</span>
           </button>
+        </div>
 
+        <!-- Backend Verification Error / Timeout Panel (Never unlocks dashboard on error) -->
+        <div id="auth-backend-error-panel" class="auth-form-stack" hidden>
+          <p class="otp-target-line">BACKEND VERIFICATION UNREACHABLE</p>
+          <p class="auth-copy" id="backend-error-detail">
+            Could not confirm administrator authorization with Firebase Cloud Functions. Dashboard access remains locked until verification succeeds.
+          </p>
+          <button type="button" id="backend-retry-btn" class="auth-primary-btn">
+            <span>Retry Verification</span>
+          </button>
           <div class="auth-secondary-actions">
-            <button type="button" id="back-to-login-from-reset-btn" class="btn btn-ghost btn-sm">
-              &larr; Back to Sign In
+            <button type="button" id="backend-signout-btn" class="btn btn-ghost btn-sm">
+              Sign Out
             </button>
           </div>
-        </form>
+        </div>
 
         <div class="auth-footer-links">
           <a href="../" class="btn btn-ghost btn-sm">&larr; Public Portfolio</a>
-          <span class="field-hint">bcrypt + HttpOnly Session</span>
+          <span class="field-hint">Firebase Auth + Cloud Functions</span>
         </div>
       </section>
     </main>
@@ -1080,8 +965,8 @@
             <div class="panel-card form-stack">
               <div class="card-header-row">
                 <div>
-                  <h2 class="card-title">Security Posture &amp; Sessions</h2>
-                  <p class="field-hint">Server-configured administrator allowlist, bcrypt password hashing, HttpOnly cookies, CSRF validation, and failed-login lockout.</p>
+                  <h2 class="card-title">Security Posture &amp; Cloud Sync</h2>
+                  <p class="field-hint">Firebase Email/Password authentication, Cloud Functions ID token verification, server-side allowlist, and GitHub content sync status.</p>
                 </div>
                 <button type="button" id="refresh-security-btn" class="btn btn-secondary btn-sm">Refresh Security Log</button>
               </div>
@@ -1089,31 +974,27 @@
               <div class="overview-ledger">
                 <div class="ledger-row">
                   <span class="ledger-label">Auth Stack</span>
-                  <span class="ledger-value" id="sec-auth-method">Email + Password (bcrypt)</span>
+                  <span class="ledger-value" id="sec-auth-method">Firebase Email/Password + Cloud Functions</span>
                 </div>
                 <div class="ledger-row">
-                  <span class="ledger-label">Admin Allowlist Source</span>
+                  <span class="ledger-label">Admin Allowlist Mode</span>
                   <span class="ledger-value" id="sec-allowlist-source">—</span>
                 </div>
                 <div class="ledger-row">
-                  <span class="ledger-label">Password Hash Source</span>
-                  <span class="ledger-value" id="sec-password-source">—</span>
+                  <span class="ledger-label">Verified Admin Email</span>
+                  <span class="ledger-value" id="sec-admin-email">—</span>
                 </div>
                 <div class="ledger-row">
-                  <span class="ledger-label">Reset Email Transport</span>
-                  <span class="ledger-value" id="sec-reset-email-status">—</span>
+                  <span class="ledger-label">Verified Admin UID</span>
+                  <span class="ledger-value" id="sec-admin-uid">—</span>
                 </div>
                 <div class="ledger-row">
-                  <span class="ledger-label">Session Timeout</span>
-                  <span class="ledger-value" id="sec-session-ttl">30 min</span>
+                  <span class="ledger-label">GitHub Repository Sync</span>
+                  <span class="ledger-value" id="sec-github-repo">—</span>
                 </div>
                 <div class="ledger-row">
-                  <span class="ledger-label">Active Sessions</span>
-                  <span class="ledger-value" id="sec-active-count">1</span>
-                </div>
-                <div class="ledger-row">
-                  <span class="ledger-label">Revoked Sessions</span>
-                  <span class="ledger-value" id="sec-revoked-count">0</span>
+                  <span class="ledger-label">GitHub Sync Branch</span>
+                  <span class="ledger-value" id="sec-github-branch">—</span>
                 </div>
               </div>
             </div>
@@ -1122,13 +1003,9 @@
               <div class="card-header-row">
                 <div>
                   <h2 class="card-title">Change Administrator Password</h2>
-                  <p class="field-hint">Verify your current password to rotate the stored bcrypt hash and revoke all other active sessions.</p>
+                  <p class="field-hint">Reauthenticate with your current Firebase password to set a new strong password.</p>
                 </div>
               </div>
-
-              <p id="change-pw-env-notice" class="field-hint" hidden>
-                Your password is currently locked to the ADMIN_PASSWORD_HASH environment secret. Update or remove ADMIN_PASSWORD_HASH in your hosting Secrets to manage it here.
-              </p>
 
               <div class="form-row">
                 <label for="change-current-password" class="form-label">Current Password</label>
@@ -1209,27 +1086,6 @@
                 <button type="submit" id="change-password-btn" class="btn btn-primary">Update Admin Password</button>
               </div>
             </form>
-
-            <div class="panel-card form-stack">
-              <div class="card-header-row">
-                <h2 class="card-title">Active Admin Sessions</h2>
-                <button type="button" id="revoke-other-sessions-btn" class="btn btn-danger btn-sm">Revoke All Other Sessions</button>
-              </div>
-              <div class="table-wrap">
-                <table class="data-table">
-                  <thead>
-                    <tr>
-                      <th>Session ID</th>
-                      <th>Identity</th>
-                      <th>Issued</th>
-                      <th>Expires</th>
-                      <th>Action</th>
-                    </tr>
-                  </thead>
-                  <tbody id="sessions-tbody"></tbody>
-                </table>
-              </div>
-            </div>
 
             <div class="panel-card form-stack">
               <h2 class="card-title">Recent Security Audit Log</h2>

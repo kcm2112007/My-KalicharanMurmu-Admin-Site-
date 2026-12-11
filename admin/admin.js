@@ -5,18 +5,18 @@ import { renderArticleContentInto } from '../assets/js/journalService.js';
 import { initMemoryViewer } from '../assets/js/memoryViewer.js';
 import {
   changeAdminPassword,
-  checkAuthStatus,
-  confirmPasswordReset,
   downloadTextFile,
   fetchSecurityOverview,
+  getResolvedAdminApiUrl,
+  initializeAdminClient,
   loadAdminWorkspace,
-  loginWithEmailPassword,
   logoutAdmin,
+  observeAdminAuthState,
   requestPasswordReset,
-  revokeAdminSession,
-  setupAdminPassword,
+  signInWithEmailAndPassword,
   syncLocalPublicJson,
   uploadAdminImage,
+  verifyCurrentAdminSession,
 } from './adminApiClient.js';
 import { createDigitalPresenceManager } from './digitalPresenceManager.js';
 import { createJournalManager } from './journalManager.js';
@@ -33,7 +33,7 @@ const TAB_TITLES = {
   achievements: 'Achievements',
   contact: 'Contact Settings',
   settings: 'Website Settings',
-  security: 'Security & Sessions',
+  security: 'Security & Sync',
 };
 
 let contactPreviewState = 'idle';
@@ -41,14 +41,14 @@ let memoryManager = null;
 let journalManager = null;
 let digitalPresenceManager = null;
 let viewerInstance = null;
+let authUnsubscribe = null;
+let activeAuthVerificationSeq = 0;
 
 const state = {
   authenticated: false,
-  setupRequired: false,
-  passwordSource: 'none',
-  passwordResetEmailConfigured: false,
-  pendingResetToken: '',
+  backendConfigured: false,
   adminSession: null,
+  currentFirebaseUser: null,
   security: null,
   data: {
     profile: {},
@@ -100,11 +100,10 @@ function setAuthStatus(message, mode = 'info') {
 
 function resetSensitiveAuthInputs() {
   [
-    'setup-password-input',
-    'setup-confirm-input',
     'login-password-input',
-    'reset-password-input',
-    'reset-confirm-input',
+    'change-current-password',
+    'change-new-password',
+    'change-confirm-password',
   ].forEach((id) => {
     const inp = document.getElementById(id);
     if (inp) {
@@ -126,12 +125,12 @@ function showAuthGate(statusMessage = '', statusMode = 'info', { view = 'login' 
   document.getElementById('auth-gate')?.removeAttribute('hidden');
 
   const views = {
-    loading: document.getElementById('auth-loading-note'),
+    loading: document.getElementById('auth-loading-panel'),
     config_required: document.getElementById('auth-config-panel'),
-    setup: document.getElementById('auth-setup-panel'),
     login: document.getElementById('auth-login-panel'),
     forgot: document.getElementById('auth-forgot-panel'),
-    reset: document.getElementById('auth-reset-panel'),
+    unauthorized: document.getElementById('auth-unauthorized-panel'),
+    backend_error: document.getElementById('auth-backend-error-panel'),
   };
 
   Object.entries(views).forEach(([key, el]) => {
@@ -142,22 +141,19 @@ function showAuthGate(statusMessage = '', statusMode = 'info', { view = 'login' 
   const subtitle = document.getElementById('auth-subtitle-label');
   if (eyebrow) {
     if (view === 'config_required') eyebrow.textContent = 'ADMIN ACCESS // CONFIG REQUIRED';
-    else if (view === 'setup') eyebrow.textContent = 'ADMIN ACCESS // FIRST SETUP';
     else if (view === 'forgot') eyebrow.textContent = 'ADMIN ACCESS // RECOVERY';
-    else if (view === 'reset') eyebrow.textContent = 'ADMIN ACCESS // PASSWORD RESET';
+    else if (view === 'unauthorized') eyebrow.textContent = 'ADMIN ACCESS // DENIED';
+    else if (view === 'backend_error') eyebrow.textContent = 'ADMIN ACCESS // VERIFICATION ERROR';
+    else if (view === 'loading') eyebrow.textContent = 'ADMIN ACCESS // VERIFYING';
     else eyebrow.textContent = 'ADMIN ACCESS // AUTH';
   }
   if (subtitle) {
-    if (view === 'config_required') subtitle.textContent = 'SERVER CONFIGURATION INCOMPLETE';
-    else if (view === 'setup') subtitle.textContent = 'CLAIM ADMINISTRATOR PASSWORD';
-    else if (view === 'forgot') subtitle.textContent = 'VERIFIED EMAIL PASSWORD RESET';
-    else if (view === 'reset') subtitle.textContent = 'SET NEW ADMINISTRATOR PASSWORD';
+    if (view === 'config_required') subtitle.textContent = 'CLOUD FUNCTIONS CONFIGURATION REQUIRED';
+    else if (view === 'forgot') subtitle.textContent = 'FIREBASE PASSWORD RESET';
+    else if (view === 'unauthorized') subtitle.textContent = 'UNAUTHORIZED ACCOUNT';
+    else if (view === 'backend_error') subtitle.textContent = 'BACKEND VERIFICATION REQUIRED';
+    else if (view === 'loading') subtitle.textContent = 'VERIFYING SESSION';
     else subtitle.textContent = 'ADMINISTRATOR SIGN IN';
-  }
-
-  const forgotWarning = document.getElementById('forgot-config-warning');
-  if (forgotWarning) {
-    forgotWarning.hidden = view !== 'forgot' || state.passwordResetEmailConfigured;
   }
 
   resetSensitiveAuthInputs();
@@ -174,7 +170,7 @@ function showDashboardShell() {
     roleEl.textContent = 'Verified Admin Session';
   }
   if (emailEl) {
-    emailEl.textContent = state.adminSession?.email || 'Portfolio Owner';
+    emailEl.textContent = state.adminSession?.email || state.currentFirebaseUser?.email || 'Portfolio Owner';
   }
 }
 
@@ -232,12 +228,16 @@ async function deleteCollectionEntry(_collection, _docId, localSyncFile, localDa
 }
 
 async function loadAllWorkspaceData({ showNotice = true } = {}) {
-  const [baseline, workspace] = await Promise.all([
+  const [baseline, workspaceRes] = await Promise.all([
     loadPortfolioData('../data', { cacheBust: true, skipFirestore: true }),
-    loadAdminWorkspace().catch(() => null),
+    loadAdminWorkspace().catch((err) => {
+      if (err?.status === 401 || err?.status === 403) throw err;
+      return null;
+    }),
   ]);
 
-  const source = workspace || baseline;
+  const workspace = workspaceRes?.workspace || null;
+  const source = workspace ? { ...baseline, ...workspace } : baseline;
   state.data.profile = source.profile || {};
   state.data.settings = source.settings || {};
   state.data.skills = source.skills || { categories: [], items: [] };
@@ -266,12 +266,15 @@ async function refreshSecurityPanel({ silent = false } = {}) {
   try {
     state.security = await fetchSecurityOverview();
     renderSecurityPanel();
-    if (!silent) showToast('Security & session ledger refreshed.');
+    if (!silent) showToast('Security & sync posture refreshed.');
   } catch (err) {
     if (err?.status === 401 || err?.status === 403) {
-      showAuthGate('Your administrator session expired. Sign in again to continue.', 'error', { view: 'login' });
+      await logoutAdmin();
+      showAuthGate('Your administrator session expired or is unauthorized. Sign in again to continue.', 'error', {
+        view: 'login',
+      });
     } else if (!silent) {
-      showToast(err.message || 'Could not load security ledger.', true);
+      showToast(err.message || 'Could not load security overview.', true);
     }
   }
 }
@@ -764,69 +767,26 @@ function renderSecurityPanel() {
   if (!sec) return;
 
   const methodEl = document.getElementById('sec-auth-method');
-  if (methodEl) methodEl.textContent = sec.authMethod || 'Email + Password (bcrypt)';
-  document.getElementById('sec-allowlist-source').textContent =
-    sec.adminAllowlistSource === 'env'
-      ? 'ADMIN_EMAIL (Server Env)'
-      : sec.adminAllowlistSource === 'override'
-        ? 'Configured Override'
-        : 'Not Configured';
+  if (methodEl) methodEl.textContent = sec.authMethod || 'Firebase Email/Password + Cloud Functions';
 
-  const pwSourceEl = document.getElementById('sec-password-source');
-  if (pwSourceEl) {
-    pwSourceEl.textContent =
-      sec.passwordSource === 'env'
-        ? 'ADMIN_PASSWORD_HASH (Env)'
-        : sec.passwordSource === 'credentials-store'
-          ? 'Server Credentials Store (bcrypt)'
-          : 'Not Set';
+  const allowEl = document.getElementById('sec-allowlist-source');
+  if (allowEl) allowEl.textContent = sec.allowlistMode || 'Server Allowlist';
+
+  const emailEl = document.getElementById('sec-admin-email');
+  if (emailEl) emailEl.textContent = sec.adminEmail || state.adminSession?.email || '—';
+
+  const uidEl = document.getElementById('sec-admin-uid');
+  if (uidEl) uidEl.textContent = sec.adminUid || state.adminSession?.uid || '—';
+
+  const repoEl = document.getElementById('sec-github-repo');
+  if (repoEl) {
+    repoEl.textContent = sec.githubConfigured
+      ? `${sec.githubRepo || 'Configured'} (${getResolvedAdminApiUrl() ? 'Cloud Functions Connected' : 'Offline'})`
+      : 'Not configured in Cloud Function secrets';
   }
 
-  const resetEmailEl = document.getElementById('sec-reset-email-status');
-  if (resetEmailEl) {
-    resetEmailEl.textContent = sec.passwordResetEmailConfigured ? 'Configured' : 'Not Configured';
-  }
-
-  document.getElementById('sec-session-ttl').textContent = `${sec.sessionTtlMinutes || 30} min`;
-  document.getElementById('sec-active-count').textContent = String((sec.activeSessions || []).length);
-  document.getElementById('sec-revoked-count').textContent = String(sec.revokedCount || 0);
-
-  const envNotice = document.getElementById('change-pw-env-notice');
-  const changeBtn = document.getElementById('change-password-btn');
-  const isEnvPinned = sec.passwordSource === 'env';
-  if (envNotice) envNotice.hidden = !isEnvPinned;
-  if (changeBtn) changeBtn.disabled = isEnvPinned;
-  ['change-current-password', 'change-new-password', 'change-confirm-password'].forEach((id) => {
-    const inp = document.getElementById(id);
-    if (inp) inp.disabled = isEnvPinned;
-  });
-
-  const sessBody = document.getElementById('sessions-tbody');
-  if (sessBody) {
-    sessBody.replaceChildren();
-    (sec.activeSessions || []).forEach((s) => {
-      const tr = document.createElement('tr');
-      tr.appendChild(createEl('td', '', `${s.jti.slice(0, 8)}...${s.current ? ' (Current)' : ''}`));
-      tr.appendChild(createEl('td', '', s.identity || 'Admin'));
-      tr.appendChild(createEl('td', '', new Date(s.issuedAt).toLocaleTimeString()));
-      tr.appendChild(createEl('td', '', new Date(s.expiresAt).toLocaleTimeString()));
-      const actTd = document.createElement('td');
-      const revBtn = createEl('button', 'btn btn-danger btn-sm', 'Revoke');
-      revBtn.type = 'button';
-      revBtn.addEventListener('click', async () => {
-        const res = await revokeAdminSession({ jti: s.jti });
-        if (res?.selfRevoked) {
-          showAuthGate('Current session revoked. Sign in again to continue.', 'info', { view: 'login' });
-        } else {
-          await refreshSecurityPanel({ silent: true });
-          showToast('Target session revoked.');
-        }
-      });
-      actTd.appendChild(revBtn);
-      tr.appendChild(actTd);
-      sessBody.appendChild(tr);
-    });
-  }
+  const branchEl = document.getElementById('sec-github-branch');
+  if (branchEl) branchEl.textContent = sec.githubBranch || 'main';
 
   const evtBody = document.getElementById('security-events-tbody');
   if (evtBody) {
@@ -1182,45 +1142,7 @@ function bindEvents() {
     });
   });
 
-  // First-Run Initial Password Setup
-  document.getElementById('auth-setup-panel')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const email = document.getElementById('setup-email-input')?.value.trim() || '';
-    const password = document.getElementById('setup-password-input')?.value || '';
-    const confirm = document.getElementById('setup-confirm-input')?.value || '';
-
-    if (!email) {
-      setAuthStatus('Enter your configured administrator email address.', 'error');
-      return;
-    }
-    if (password.length < 10) {
-      setAuthStatus('Password must be at least 10 characters long.', 'error');
-      return;
-    }
-    if (password !== confirm) {
-      setAuthStatus('Passwords do not match.', 'error');
-      return;
-    }
-
-    const btn = document.getElementById('setup-submit-btn');
-    if (btn) btn.disabled = true;
-    setAuthStatus('Securing administrator password with bcrypt...', 'loading');
-    try {
-      const res = await setupAdminPassword(email, password);
-      state.setupRequired = false;
-      state.passwordSource = 'file';
-      state.adminSession = res.session || { email: res.email };
-      showDashboardShell();
-      await loadAllWorkspaceData({ showNotice: false });
-      showToast('Administrator password saved & Control System unlocked.');
-    } catch (err) {
-      setAuthStatus(err.message || 'Could not complete administrator setup.', 'error');
-    } finally {
-      if (btn) btn.disabled = false;
-    }
-  });
-
-  // Primary Email + Password Sign-In
+  // Primary Email + Password Sign-In (Firebase Authentication)
   document.getElementById('auth-login-panel')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const email = document.getElementById('login-email-input')?.value.trim() || '';
@@ -1233,26 +1155,18 @@ function bindEvents() {
 
     const btn = document.getElementById('login-submit-btn');
     if (btn) btn.disabled = true;
-    setAuthStatus('Verifying credentials...', 'loading');
+    setAuthStatus('Signing in with Firebase Authentication...', 'loading');
     try {
-      const res = await loginWithEmailPassword(email, password);
-      state.adminSession = res.session || { email: res.email };
-      showDashboardShell();
-      await loadAllWorkspaceData({ showNotice: false });
-      showToast('Signed in to Personal Control System.');
+      const user = await signInWithEmailAndPassword(email, password);
+      await verifyUserAndOpenDashboard(user);
     } catch (err) {
-      if (err?.data?.setupRequired) {
-        state.setupRequired = true;
-        showAuthGate(err.message, 'info', { view: 'setup' });
-        return;
-      }
       setAuthStatus(err.message || 'Sign-in failed.', 'error');
     } finally {
       if (btn) btn.disabled = false;
     }
   });
 
-  // Forgot Password Navigation & Submission
+  // Forgot Password Navigation & Submission (Firebase sendPasswordResetEmail)
   document.getElementById('open-forgot-password-btn')?.addEventListener('click', () => {
     const loginEmail = document.getElementById('login-email-input')?.value.trim() || '';
     const forgotEmail = document.getElementById('forgot-email-input');
@@ -1260,12 +1174,9 @@ function bindEvents() {
     showAuthGate('', 'info', { view: 'forgot' });
   });
 
-  const returnToLoginView = () => {
-    state.pendingResetToken = '';
-    showAuthGate('', 'info', { view: state.setupRequired ? 'setup' : 'login' });
-  };
-  document.getElementById('back-to-login-from-forgot-btn')?.addEventListener('click', returnToLoginView);
-  document.getElementById('back-to-login-from-reset-btn')?.addEventListener('click', returnToLoginView);
+  document.getElementById('back-to-login-from-forgot-btn')?.addEventListener('click', () => {
+    showAuthGate('', 'info', { view: 'login' });
+  });
 
   document.getElementById('auth-forgot-panel')?.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1277,12 +1188,12 @@ function bindEvents() {
 
     const btn = document.getElementById('forgot-submit-btn');
     if (btn) btn.disabled = true;
-    setAuthStatus('Processing password reset request...', 'loading');
+    setAuthStatus('Sending Firebase password reset email...', 'loading');
     try {
       const res = await requestPasswordReset(email);
       setAuthStatus(
         res?.message ||
-          'If that email matches the configured administrator account, a reset link has been sent.',
+          'If an administrator account exists for that email, Firebase has sent a reset link.',
         'success'
       );
     } catch (err) {
@@ -1292,41 +1203,31 @@ function bindEvents() {
     }
   });
 
-  // Reset Password Confirmation (from verified email link)
-  document.getElementById('auth-reset-panel')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const newPassword = document.getElementById('reset-password-input')?.value || '';
-    const confirm = document.getElementById('reset-confirm-input')?.value || '';
+  document.getElementById('config-retry-btn')?.addEventListener('click', () => {
+    initializeAuthFlow();
+  });
 
-    if (newPassword.length < 10) {
-      setAuthStatus('Password must be at least 10 characters long.', 'error');
-      return;
-    }
-    if (newPassword !== confirm) {
-      setAuthStatus('Passwords do not match.', 'error');
-      return;
-    }
-
-    const btn = document.getElementById('reset-submit-btn');
-    if (btn) btn.disabled = true;
-    setAuthStatus('Verifying reset link & updating bcrypt password...', 'loading');
-    try {
-      const res = await confirmPasswordReset(state.pendingResetToken, newPassword);
-      state.pendingResetToken = '';
-      state.setupRequired = false;
-      showAuthGate(
-        res?.message || 'Password updated successfully. Sign in with your new password.',
-        'success',
-        { view: 'login' }
-      );
-    } catch (err) {
-      setAuthStatus(err.message || 'Could not reset password.', 'error');
-    } finally {
-      if (btn) btn.disabled = false;
+  document.getElementById('backend-retry-btn')?.addEventListener('click', () => {
+    if (state.currentFirebaseUser) {
+      verifyUserAndOpenDashboard(state.currentFirebaseUser);
+    } else {
+      initializeAuthFlow();
     }
   });
 
-  // Section 11: Change Password inside Dashboard
+  // Logout triggers (Dashboard + Unauthorized / Backend Error Gates)
+  const handleLogout = async () => {
+    activeAuthVerificationSeq += 1;
+    await logoutAdmin();
+    state.currentFirebaseUser = null;
+    showAuthGate('You have been securely signed out.', 'info', { view: 'login' });
+  };
+  document.getElementById('logout-btn')?.addEventListener('click', handleLogout);
+  document.getElementById('topbar-logout-btn')?.addEventListener('click', handleLogout);
+  document.getElementById('unauthorized-signout-btn')?.addEventListener('click', handleLogout);
+  document.getElementById('backend-signout-btn')?.addEventListener('click', handleLogout);
+
+  // Section 11: Change Password inside Dashboard (Firebase EmailAuthProvider reauth + updatePassword)
   document.getElementById('change-password-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const currentPassword = document.getElementById('change-current-password')?.value || '';
@@ -1349,24 +1250,15 @@ function bindEvents() {
     const btn = document.getElementById('change-password-btn');
     if (btn) btn.disabled = true;
     try {
-      const res = await changeAdminPassword(currentPassword, newPassword);
+      await changeAdminPassword(currentPassword, newPassword);
       document.getElementById('change-password-form')?.reset();
-      await refreshSecurityPanel({ silent: true });
-      showToast(`Administrator password updated (${res?.revokedOtherSessions ?? 0} other sessions revoked).`);
+      showToast('Administrator Firebase password updated.');
     } catch (err) {
       showToast(err.message || 'Could not update password.', true);
     } finally {
       if (btn) btn.disabled = false;
     }
   });
-
-  // Logout triggers (Dashboard)
-  const handleLogout = async () => {
-    await logoutAdmin();
-    showAuthGate('You have been securely logged out.', 'info', { view: state.setupRequired ? 'setup' : 'login' });
-  };
-  document.getElementById('logout-btn')?.addEventListener('click', handleLogout);
-  document.getElementById('topbar-logout-btn')?.addEventListener('click', handleLogout);
 
   // Navigation
   document.querySelectorAll('.sidebar-link[data-tab]').forEach((btn) => {
@@ -1402,14 +1294,6 @@ function bindEvents() {
   document.getElementById('refresh-all-btn')?.addEventListener('click', () => loadAllWorkspaceData());
   document.getElementById('overview-refresh-btn')?.addEventListener('click', () => loadAllWorkspaceData());
   document.getElementById('refresh-security-btn')?.addEventListener('click', () => refreshSecurityPanel());
-
-  document.getElementById('revoke-other-sessions-btn')?.addEventListener('click', async () => {
-    const ok = await confirmAction('Revoke all other active administrator sessions?', 'Revoke Sessions');
-    if (!ok) return;
-    const res = await revokeAdminSession({ revokeAllOthers: true });
-    await refreshSecurityPanel({ silent: true });
-    showToast(`Revoked ${res?.revokedCount ?? 0} other session(s).`);
-  });
 
   // Modals close
   document.getElementById('crud-modal-close')?.addEventListener('click', () => {
@@ -1709,76 +1593,117 @@ async function initManagers() {
   digitalPresenceManager.init();
 }
 
-async function bootAdmin() {
-  bindEvents();
-  await initManagers();
+async function verifyUserAndOpenDashboard(user) {
+  const verificationSeq = ++activeAuthVerificationSeq;
+  state.currentFirebaseUser = user || null;
 
-  const urlParams = new URLSearchParams(window.location.search);
-  const resetTokenFromUrl = urlParams.get('resetToken') || '';
-  if (resetTokenFromUrl) {
-    state.pendingResetToken = resetTokenFromUrl;
-    try {
-      window.history.replaceState({}, document.title, window.location.pathname);
-    } catch {
-      // Ignore history replaceState errors
-    }
-  }
-
-  showAuthGate('', 'info', { view: 'loading' });
-
-  const status = await checkAuthStatus();
-  if (status.staticMode) {
-    showAuthGate(
-      'Static hosting detected (no Node backend). Open the Admin Console on your configured Node/Express server (`npm start`) to sign in securely.',
-      'error',
-      { view: 'loading' }
-    );
+  if (!user) {
+    showAuthGate('', 'info', { view: 'login' });
     return;
   }
 
-  state.setupRequired = Boolean(status.setupRequired);
-  state.passwordSource = status.passwordSource || 'none';
-  state.passwordResetEmailConfigured = Boolean(status.passwordResetEmailConfigured);
+  showAuthGate('Verifying administrator permissions with Cloud Functions...', 'loading', {
+    view: 'loading',
+  });
 
-  if (!status.backendReady) {
+  try {
+    const res = await verifyCurrentAdminSession();
+    if (verificationSeq !== activeAuthVerificationSeq) return;
+
+    state.adminSession = res?.admin || { uid: user.uid, email: user.email || '' };
+    showDashboardShell();
+    await loadAllWorkspaceData({ showNotice: false });
+    if (verificationSeq === activeAuthVerificationSeq) {
+      showToast('Signed in to Personal Control System.');
+    }
+  } catch (err) {
+    if (verificationSeq !== activeAuthVerificationSeq) return;
+
+    if (err?.status === 403) {
+      const accountEl = document.getElementById('unauthorized-account-label');
+      if (accountEl) {
+        accountEl.textContent = user.email || user.uid || 'Signed-in account';
+      }
+      showAuthGate(err.message || 'This account is not authorized for admin access.', 'error', {
+        view: 'unauthorized',
+      });
+      return;
+    }
+
+    if (err?.status === 401) {
+      await logoutAdmin();
+      showAuthGate(err.message || 'Your session expired. Sign in again.', 'error', {
+        view: 'login',
+      });
+      return;
+    }
+
+    const detailEl = document.getElementById('backend-error-detail');
+    if (detailEl) {
+      detailEl.textContent =
+        err?.message ||
+        'Could not reach Firebase Cloud Functions to verify administrator authorization.';
+    }
+    showAuthGate(
+      err?.message || 'Backend verification failed. Access stays locked until verified.',
+      'error',
+      { view: 'backend_error' }
+    );
+  }
+}
+
+async function initializeAuthFlow() {
+  if (typeof authUnsubscribe === 'function') {
+    authUnsubscribe();
+    authUnsubscribe = null;
+  }
+
+  showAuthGate('Checking Firebase configuration & backend connectivity...', 'loading', {
+    view: 'loading',
+  });
+
+  const initState = await initializeAdminClient();
+  state.backendConfigured = Boolean(initState.firebaseReady && initState.backendConfigured);
+
+  if (!state.backendConfigured) {
     const listEl = document.getElementById('auth-config-list');
     if (listEl) {
       listEl.replaceChildren();
-      (status.missingConfig || []).forEach((name) => {
-        listEl.appendChild(createEl('li', 'manual-key-code', `Missing: ${name}`));
-      });
-      (status.invalidConfig || []).forEach((name) => {
-        listEl.appendChild(createEl('li', 'manual-key-code', `Invalid format/length: ${name}`));
+      (initState.missingItems || []).forEach((item) => {
+        listEl.appendChild(createEl('li', 'manual-key-code', `Required: ${item}`));
       });
     }
     showAuthGate(
-      'Backend environment configuration is incomplete. Administrator login is locked until required environment variables are configured.',
+      'Configure your deployed Firebase Cloud Functions HTTPS endpoint to enable administrator login on GitHub Pages.',
       'error',
       { view: 'config_required' }
     );
     return;
   }
 
-  if (state.pendingResetToken) {
-    showAuthGate('Enter and confirm your new administrator password.', 'info', { view: 'reset' });
-    document.getElementById('reset-password-input')?.focus();
-    return;
+  try {
+    let initialHandled = false;
+    authUnsubscribe = await observeAdminAuthState((user) => {
+      // Avoid duplicate verification when the user just submitted the login form manually
+      if (initialHandled && state.currentFirebaseUser?.uid === user?.uid && state.authenticated) {
+        return;
+      }
+      initialHandled = true;
+      verifyUserAndOpenDashboard(user);
+    });
+  } catch (err) {
+    showAuthGate(
+      err?.message || 'Failed to subscribe to Firebase Authentication state.',
+      'error',
+      { view: 'backend_error' }
+    );
   }
+}
 
-  if (status.authenticated) {
-    state.adminSession = status.session || { email: status.email };
-    showDashboardShell();
-    await loadAllWorkspaceData({ showNotice: false });
-    return;
-  }
-
-  if (status.setupRequired) {
-    showAuthGate('', 'info', { view: 'setup' });
-    document.getElementById('setup-email-input')?.focus();
-    return;
-  }
-
-  showAuthGate('', 'info', { view: 'login' });
+async function bootAdmin() {
+  bindEvents();
+  await initManagers();
+  await initializeAuthFlow();
 }
 
 document.addEventListener('DOMContentLoaded', bootAdmin);
