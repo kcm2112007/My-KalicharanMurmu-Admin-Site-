@@ -307,12 +307,31 @@
         }
       },
       "required": ["docKey", "payload", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "AdminRegistryEntry": {
+      "title": "AdminRegistryEntry",
+      "description": "Server-managed administrator UID registry document (never client-writable; created only via Firebase Console).",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["admin"]
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 200
+        }
+      }
     }
   },
   "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRegistryEntry" },
+      "description": "Authorized administrator UID allowlist; clients can only get their own UID doc and can never list or write."
+    },
     "/site_public/{docKey}": {
       "schema": { "$ref": "#/entities/SitePublicDocument" },
-      "description": "Publicly readable portfolio documents (profile, settings, skills, education, achievements, experience, digitalPresence)."
+      "description": "Publicly readable portfolio documents (profile, settings, skills, education, achievements, experience, digitalPresence, memoriesMeta, journalMeta)."
     },
     "/projects/{projectId}": {
       "schema": { "$ref": "#/entities/Project" },

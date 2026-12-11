@@ -7,7 +7,7 @@
     <meta name="referrer" content="strict-origin-when-cross-origin" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' https://www.gstatic.com; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://firestore.googleapis.com https://www.gstatic.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://*.cloudfunctions.net https://*.a.run.app; object-src 'none'; base-uri 'self'; form-action 'self';"
+      content="default-src 'self'; script-src 'self' https://www.gstatic.com; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://firestore.googleapis.com https://*.googleapis.com wss://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebaseapp.com https://www.gstatic.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://*.cloudfunctions.net https://*.a.run.app; object-src 'none'; base-uri 'self'; form-action 'self';"
     />
     <title>Admin Access — Personal Control System</title>
     <link rel="icon" type="image/svg+xml" href="../favicon.svg" />
@@ -41,16 +41,13 @@
           </p>
         </div>
 
-        <!-- Fail-Closed Configuration Required Notice (when Cloud Function URL or Firebase web config is missing) -->
+        <!-- Fail-Closed Configuration Required Notice (only if firebase-applet-config.json is missing/invalid) -->
         <div id="auth-config-panel" class="auth-form-stack" hidden>
-          <p class="otp-target-line">CLOUD FUNCTIONS CONFIGURATION REQUIRED</p>
+          <p class="otp-target-line">FIREBASE CONFIGURATION REQUIRED</p>
           <p class="auth-copy">
-            This static portfolio cannot verify administrator credentials or update repository content until your Firebase Cloud Functions backend URL is configured.
+            Could not load Firebase web configuration from <code>firebase-applet-config.json</code>.
           </p>
           <ul id="auth-config-list" class="manual-key-box"></ul>
-          <p class="field-hint">
-            Deploy the <code>functions/</code> backend with Firebase CLI, paste the HTTPS URL into <code>assets/js/config.js</code>, and push your changes.
-          </p>
           <button type="button" id="config-retry-btn" class="auth-primary-btn">
             <span>Retry Configuration Check</span>
           </button>
@@ -141,22 +138,56 @@
           </div>
         </form>
 
-        <!-- Unauthorized Account Panel (403 from Cloud Functions allowlist check) -->
+        <!-- Email Verification Panel (when Firebase Email/Password account is newly created with emailVerified=false) -->
+        <div id="auth-verify-email-panel" class="auth-form-stack" hidden>
+          <p class="otp-target-line">EMAIL VERIFICATION REQUIRED</p>
+          <p class="auth-copy">
+            Signed in as <strong id="verify-email-account-label" class="mono-meta">unknown</strong>. Firestore Security Rules require a verified email address before unlocking admin controls.
+          </p>
+          <button type="button" id="send-verification-email-btn" class="auth-primary-btn">
+            <span>Send Verification Email</span>
+          </button>
+          <button type="button" id="check-verification-btn" class="btn btn-secondary">
+            I Verified My Email — Continue
+          </button>
+          <div class="auth-secondary-actions">
+            <button type="button" id="verify-email-signout-btn" class="btn btn-ghost btn-sm">
+              Sign Out
+            </button>
+          </div>
+        </div>
+
+        <!-- Unauthorized Account Panel (403 from server security rules / backend allowlist check) -->
         <div id="auth-unauthorized-panel" class="auth-form-stack" hidden>
           <p class="otp-target-line">ACCESS DENIED // UNAUTHORIZED ACCOUNT</p>
           <p class="auth-copy">
-            You signed in as <strong id="unauthorized-account-label" class="mono-meta">unknown</strong>, but this account is not authorized in the backend administrator allowlist.
+            You signed in as <strong id="unauthorized-account-label" class="mono-meta">unknown</strong>, but this Firebase UID is not authorized in Firestore Security Rules.
           </p>
-          <button type="button" id="unauthorized-signout-btn" class="auth-primary-btn">
-            <span>Sign Out &amp; Try Another Account</span>
+          <div class="manual-key-box">
+            <span class="field-hint">Authenticated Firebase Auth UID</span>
+            <code id="unauthorized-uid-label" class="manual-key-code">unknown</code>
+          </div>
+          <p class="auth-copy">
+            If you are the portfolio owner, add a document in Firebase Console &rarr; Firestore (<code>admins/&lt;UID&gt;</code>) with <code>role: "admin"</code> or add this UID to your rules allowlist, then tap Retry.
+          </p>
+          <button type="button" id="copy-unauthorized-uid-btn" class="btn btn-secondary">
+            Copy Firebase UID
           </button>
+          <button type="button" id="unauthorized-retry-btn" class="auth-primary-btn">
+            <span>Retry Authorization Check</span>
+          </button>
+          <div class="auth-secondary-actions">
+            <button type="button" id="unauthorized-signout-btn" class="btn btn-ghost btn-sm">
+              Sign Out &amp; Try Another Account
+            </button>
+          </div>
         </div>
 
         <!-- Backend Verification Error / Timeout Panel (Never unlocks dashboard on error) -->
         <div id="auth-backend-error-panel" class="auth-form-stack" hidden>
-          <p class="otp-target-line">BACKEND VERIFICATION UNREACHABLE</p>
+          <p class="otp-target-line">VERIFICATION UNREACHABLE</p>
           <p class="auth-copy" id="backend-error-detail">
-            Could not confirm administrator authorization with Firebase Cloud Functions. Dashboard access remains locked until verification succeeds.
+            Could not confirm administrator authorization with Firebase. Dashboard access remains locked until verification succeeds.
           </p>
           <button type="button" id="backend-retry-btn" class="auth-primary-btn">
             <span>Retry Verification</span>
@@ -170,7 +201,7 @@
 
         <div class="auth-footer-links">
           <a href="../" class="btn btn-ghost btn-sm">&larr; Public Portfolio</a>
-          <span class="field-hint">Firebase Auth + Cloud Functions</span>
+          <span class="field-hint">Firebase Auth + Firestore</span>
         </div>
       </section>
     </main>

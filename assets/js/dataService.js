@@ -65,10 +65,15 @@ export async function loadMemoriesData(basePath = './data', options = {}) {
   const remoteItems = Array.isArray(remote?.memories)
     ? remote.memories.filter((m) => m && m.status === 'published')
     : [];
+  const remoteCategories = Array.isArray(remote?.siteDocs?.memoriesMeta?.categories)
+    ? remote.siteDocs.memoriesMeta.categories
+    : [];
 
   return {
-    categories: Array.isArray(data?.categories) ? data.categories : [],
-    items: jsonItems.length > 0 ? jsonItems : remoteItems,
+    categories: remoteCategories.length > 0
+      ? remoteCategories
+      : (Array.isArray(data?.categories) ? data.categories : []),
+    items: remoteItems.length > 0 ? remoteItems : jsonItems,
   };
 }
 
@@ -84,10 +89,15 @@ export async function loadJournalData(basePath = './data', options = {}) {
   const remoteItems = Array.isArray(remote?.journal)
     ? remote.journal.filter((j) => j && j.status === 'published')
     : [];
+  const remoteCategories = Array.isArray(remote?.siteDocs?.journalMeta?.categories)
+    ? remote.siteDocs.journalMeta.categories
+    : [];
 
   return {
-    categories: Array.isArray(data?.categories) ? data.categories : [],
-    items: jsonItems.length > 0 ? jsonItems : remoteItems,
+    categories: remoteCategories.length > 0
+      ? remoteCategories
+      : (Array.isArray(data?.categories) ? data.categories : []),
+    items: remoteItems.length > 0 ? remoteItems : jsonItems,
   };
 }
 
@@ -129,27 +139,30 @@ export async function loadPortfolioData(basePath = './data', options = {}) {
   ]);
 
   const siteDocs = remote?.siteDocs || {};
-  const profile = Object.keys(profileJson || {}).length > 0
-    ? profileJson
-    : (siteDocs.profile && typeof siteDocs.profile === 'object' ? siteDocs.profile : {});
-  const settings = Object.keys(settingsJson || {}).length > 0
-    ? settingsJson
-    : (siteDocs.settings && typeof siteDocs.settings === 'object' ? siteDocs.settings : {});
-  const skills = skillsJson && Array.isArray(skillsJson.items)
-    ? skillsJson
-    : (siteDocs.skills && typeof siteDocs.skills === 'object' ? siteDocs.skills : { categories: [], items: [] });
-  const education = Array.isArray(educationJson)
-    ? educationJson
-    : (Array.isArray(siteDocs.education?.items) ? siteDocs.education.items : []);
-  const achievements = Array.isArray(achievementsJson)
-    ? achievementsJson
-    : (Array.isArray(siteDocs.achievements?.items) ? siteDocs.achievements.items : []);
-  const experience = Array.isArray(experienceJson)
-    ? experienceJson
-    : (Array.isArray(siteDocs.experience?.items) ? siteDocs.experience.items : []);
-  const digitalPresence = digitalPresenceJson && Array.isArray(digitalPresenceJson.items)
-    ? digitalPresenceJson
-    : (siteDocs.digitalPresence && typeof siteDocs.digitalPresence === 'object' ? siteDocs.digitalPresence : { categories: [], items: [] });
+  const hasRemoteObj = (obj) => Boolean(obj && typeof obj === 'object' && Object.keys(obj).length > 0);
+
+  // Prefer live Firestore documents saved from /admin/, falling back seamlessly to static /data/*.json
+  const profile = hasRemoteObj(siteDocs.profile)
+    ? { ...(profileJson || {}), ...siteDocs.profile }
+    : (profileJson || {});
+  const settings = hasRemoteObj(siteDocs.settings)
+    ? { ...(settingsJson || {}), ...siteDocs.settings }
+    : (settingsJson || {});
+  const skills = hasRemoteObj(siteDocs.skills) && Array.isArray(siteDocs.skills.items)
+    ? siteDocs.skills
+    : (skillsJson && Array.isArray(skillsJson.items) ? skillsJson : { categories: [], items: [] });
+  const education = Array.isArray(siteDocs.education?.items)
+    ? siteDocs.education.items
+    : (Array.isArray(educationJson) ? educationJson : []);
+  const achievements = Array.isArray(siteDocs.achievements?.items)
+    ? siteDocs.achievements.items
+    : (Array.isArray(achievementsJson) ? achievementsJson : []);
+  const experience = Array.isArray(siteDocs.experience?.items)
+    ? siteDocs.experience.items
+    : (Array.isArray(experienceJson) ? experienceJson : []);
+  const digitalPresence = hasRemoteObj(siteDocs.digitalPresence) && Array.isArray(siteDocs.digitalPresence.items)
+    ? siteDocs.digitalPresence
+    : (digitalPresenceJson && Array.isArray(digitalPresenceJson.items) ? digitalPresenceJson : { categories: [], items: [] });
 
   // Strict public isolation: drafts are always stripped from public views
   const publicJsonProjects = Array.isArray(projectsJson)
@@ -158,7 +171,7 @@ export async function loadPortfolioData(basePath = './data', options = {}) {
   const remoteProjects = Array.isArray(remote?.projects)
     ? remote.projects.filter((p) => p && p.published === true)
     : [];
-  const projects = Array.isArray(projectsJson) ? publicJsonProjects : remoteProjects;
+  const projects = remoteProjects.length > 0 ? remoteProjects : publicJsonProjects;
 
   const publicJsonMemories = Array.isArray(memoriesJson?.items)
     ? memoriesJson.items.filter((m) => m && m.status === 'published')
@@ -166,9 +179,14 @@ export async function loadPortfolioData(basePath = './data', options = {}) {
   const remoteMemories = Array.isArray(remote?.memories)
     ? remote.memories.filter((m) => m && m.status === 'published')
     : [];
+  const remoteMemCategories = Array.isArray(siteDocs.memoriesMeta?.categories)
+    ? siteDocs.memoriesMeta.categories
+    : [];
   const memories = {
-    categories: Array.isArray(memoriesJson?.categories) ? memoriesJson.categories : [],
-    items: Array.isArray(memoriesJson?.items) ? publicJsonMemories : remoteMemories,
+    categories: remoteMemCategories.length > 0
+      ? remoteMemCategories
+      : (Array.isArray(memoriesJson?.categories) ? memoriesJson.categories : []),
+    items: remoteMemories.length > 0 ? remoteMemories : publicJsonMemories,
   };
 
   const publicJsonJournal = Array.isArray(journalJson?.items)
@@ -177,9 +195,14 @@ export async function loadPortfolioData(basePath = './data', options = {}) {
   const remoteJournal = Array.isArray(remote?.journal)
     ? remote.journal.filter((j) => j && j.status === 'published')
     : [];
+  const remoteJournalCategories = Array.isArray(siteDocs.journalMeta?.categories)
+    ? siteDocs.journalMeta.categories
+    : [];
   const journal = {
-    categories: Array.isArray(journalJson?.categories) ? journalJson.categories : [],
-    items: Array.isArray(journalJson?.items) ? publicJsonJournal : remoteJournal,
+    categories: remoteJournalCategories.length > 0
+      ? remoteJournalCategories
+      : (Array.isArray(journalJson?.categories) ? journalJson.categories : []),
+    items: remoteJournal.length > 0 ? remoteJournal : publicJsonJournal,
   };
 
   return {

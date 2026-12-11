@@ -23,15 +23,26 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function isVerifiedPasswordAdmin() {
+    function isVerifiedPasswordUser() {
       return isSignedIn()
         && request.auth.token.firebase.sign_in_provider == 'password'
-        && request.auth.token.email_verified == true
+        && request.auth.token.email_verified == true;
+    }
+
+    // UID-based admin authorization backed by non-client-writable /admins/{uid} registry
+    function isRegisteredAdminUid() {
+      return isVerifiedPasswordUser()
         && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
 
+    // Bootstrapped owner email (requires verified Email/Password sign-in)
+    function isBootstrappedOwner() {
+      return isVerifiedPasswordUser()
+        && request.auth.token.email == 'mmanager268@gmail.com';
+    }
+
     function isAdmin() {
-      return isVerifiedPasswordAdmin();
+      return isBootstrappedOwner() || isRegisteredAdminUid();
     }
 
     function isSafeStringList(arr, maxLen, maxItemLen) {
@@ -46,7 +57,7 @@ service cloud.firestore {
         && data.keys().hasOnly(['docKey', 'payload', 'updatedBy', 'createdAt', 'updatedAt'])
         && data.docKey is string
         && data.docKey == docKey
-        && docKey in ['profile', 'settings', 'skills', 'education', 'achievements', 'experience', 'digitalPresence']
+        && docKey in ['profile', 'settings', 'skills', 'education', 'achievements', 'experience', 'digitalPresence', 'memoriesMeta', 'journalMeta']
         && data.payload is map
         && data.updatedBy is string
         && data.updatedBy == request.auth.uid
@@ -148,9 +159,9 @@ service cloud.firestore {
       allow list, write: if false;
     }
 
-    // Admin registry (read-own-record only; never client-writable)
+    // Admin UID registry (read-own-record only; never client-writable or listable)
     match /admins/{uid} {
-      allow get: if isSignedIn() && request.auth.uid == uid;
+      allow get: if isSignedIn() && isValidId(uid) && request.auth.uid == uid;
       allow list, write: if false;
     }
 
@@ -173,9 +184,9 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isValidId(docKey) && isAdmin();
     }
 
-    // Projects (drafts isolated from public reads/lists)
+    // Projects (drafts isolated from public reads/lists; null-safe get for admin doc creation)
     match /projects/{projectId} {
-      allow get: if isValidId(projectId) && (resource.data.published == true || isAdmin());
+      allow get: if isValidId(projectId) && ((resource != null && resource.data.published == true) || isAdmin());
       allow list: if resource.data.published == true || isAdmin();
       allow create: if isSignedIn()
         && isValidId(projectId)
@@ -193,9 +204,9 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isValidId(projectId) && isAdmin();
     }
 
-    // Memories (drafts isolated from public reads/lists)
+    // Memories (drafts isolated from public reads/lists; null-safe get for admin doc creation)
     match /memories/{memoryId} {
-      allow get: if isValidId(memoryId) && (resource.data.status == 'published' || isAdmin());
+      allow get: if isValidId(memoryId) && ((resource != null && resource.data.status == 'published') || isAdmin());
       allow list: if resource.data.status == 'published' || isAdmin();
       allow create: if isSignedIn()
         && isValidId(memoryId)
@@ -213,9 +224,9 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isValidId(memoryId) && isAdmin();
     }
 
-    // Journal entries (drafts isolated from public reads/lists)
+    // Journal entries (drafts isolated from public reads/lists; null-safe get for admin doc creation)
     match /journal/{postId} {
-      allow get: if isValidId(postId) && (resource.data.status == 'published' || isAdmin());
+      allow get: if isValidId(postId) && ((resource != null && resource.data.status == 'published') || isAdmin());
       allow list: if resource.data.status == 'published' || isAdmin();
       allow create: if isSignedIn()
         && isValidId(postId)

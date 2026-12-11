@@ -3,7 +3,7 @@
 ## Data Invariants
 1. Public readers may only read sanitized documents in `site_public/{docKey}`, projects where `published == true`, memories where `status == 'published'`, and journal entries where `status == 'published'`.
 2. Any query on `projects`, `memories`, or `journal` that does not statically filter for published visibility (`published == true` or `status == 'published'`) must be rejected for unauthenticated or non-admin callers.
-3. Only the verified administrator (`firebase.sign_in_provider == 'password'` with `email_verified == true` and an `admins/{uid}` registry record) can create, update, delete, or list drafts/private documents.
+3. Only the verified administrator (`firebase.sign_in_provider == 'password'` with `email_verified == true` and either the bootstrapped owner email or an `admins/{uid}` registry record) can create, update, delete, or list drafts/private documents.
 4. `authorId` / `updatedBy` / `actorUid` must always equal `request.auth.uid`, and `createdAt` is immutable once created (`request.time` enforced on `create` and `updatedAt == request.time` on `update`).
 5. Every string and list has explicit upper size bounds to prevent storage abuse and shadow-field writes (`hasOnly` + `affectedKeys().hasOnly`).
 

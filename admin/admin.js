@@ -5,14 +5,20 @@ import { renderArticleContentInto } from '../assets/js/journalService.js';
 import { initMemoryViewer } from '../assets/js/memoryViewer.js';
 import {
   changeAdminPassword,
+  deleteAdminCollectionEntry,
   downloadTextFile,
   fetchSecurityOverview,
   getResolvedAdminApiUrl,
   initializeAdminClient,
+  isCloudFunctionsEnabled,
   loadAdminWorkspace,
   logoutAdmin,
   observeAdminAuthState,
+  reloadCurrentAdminUser,
   requestPasswordReset,
+  saveAdminCollectionEntry,
+  saveAdminSiteDoc,
+  sendVerificationEmailForCurrentUser,
   signInWithEmailAndPassword,
   syncLocalPublicJson,
   uploadAdminImage,
@@ -129,6 +135,7 @@ function showAuthGate(statusMessage = '', statusMode = 'info', { view = 'login' 
     config_required: document.getElementById('auth-config-panel'),
     login: document.getElementById('auth-login-panel'),
     forgot: document.getElementById('auth-forgot-panel'),
+    verify_email: document.getElementById('auth-verify-email-panel'),
     unauthorized: document.getElementById('auth-unauthorized-panel'),
     backend_error: document.getElementById('auth-backend-error-panel'),
   };
@@ -142,16 +149,18 @@ function showAuthGate(statusMessage = '', statusMode = 'info', { view = 'login' 
   if (eyebrow) {
     if (view === 'config_required') eyebrow.textContent = 'ADMIN ACCESS // CONFIG REQUIRED';
     else if (view === 'forgot') eyebrow.textContent = 'ADMIN ACCESS // RECOVERY';
+    else if (view === 'verify_email') eyebrow.textContent = 'ADMIN ACCESS // VERIFY EMAIL';
     else if (view === 'unauthorized') eyebrow.textContent = 'ADMIN ACCESS // DENIED';
     else if (view === 'backend_error') eyebrow.textContent = 'ADMIN ACCESS // VERIFICATION ERROR';
     else if (view === 'loading') eyebrow.textContent = 'ADMIN ACCESS // VERIFYING';
     else eyebrow.textContent = 'ADMIN ACCESS // AUTH';
   }
   if (subtitle) {
-    if (view === 'config_required') subtitle.textContent = 'CLOUD FUNCTIONS CONFIGURATION REQUIRED';
+    if (view === 'config_required') subtitle.textContent = 'FIREBASE CONFIGURATION REQUIRED';
     else if (view === 'forgot') subtitle.textContent = 'FIREBASE PASSWORD RESET';
+    else if (view === 'verify_email') subtitle.textContent = 'CONFIRM ADMINISTRATOR EMAIL';
     else if (view === 'unauthorized') subtitle.textContent = 'UNAUTHORIZED ACCOUNT';
-    else if (view === 'backend_error') subtitle.textContent = 'BACKEND VERIFICATION REQUIRED';
+    else if (view === 'backend_error') subtitle.textContent = 'VERIFICATION REQUIRED';
     else if (view === 'loading') subtitle.textContent = 'VERIFYING SESSION';
     else subtitle.textContent = 'ADMINISTRATOR SIGN IN';
   }
@@ -209,22 +218,16 @@ function confirmAction(message, title = 'Confirm Action') {
   });
 }
 
-async function persistSiteDoc(_docKey, localFileName, payload, syncDataOverride = null) {
-  if (localFileName) {
-    await syncLocalPublicJson(localFileName, syncDataOverride ?? payload);
-  }
+async function persistSiteDoc(docKey, localFileName, payload, syncDataOverride = null) {
+  await saveAdminSiteDoc(docKey, localFileName, payload, syncDataOverride);
 }
 
-async function saveCollectionEntry(_collection, _entry, localSyncFile, localData) {
-  if (localSyncFile) {
-    await syncLocalPublicJson(localSyncFile, localData);
-  }
+async function saveCollectionEntry(collectionName, entry, localSyncFile, localData) {
+  await saveAdminCollectionEntry(collectionName, entry, localSyncFile, localData);
 }
 
-async function deleteCollectionEntry(_collection, _docId, localSyncFile, localData) {
-  if (localSyncFile) {
-    await syncLocalPublicJson(localSyncFile, localData);
-  }
+async function deleteCollectionEntry(collectionName, docId, localSyncFile, localData) {
+  await deleteAdminCollectionEntry(collectionName, docId, localSyncFile, localData);
 }
 
 async function loadAllWorkspaceData({ showNotice = true } = {}) {
@@ -1215,7 +1218,71 @@ function bindEvents() {
     }
   });
 
-  // Logout triggers (Dashboard + Unauthorized / Backend Error Gates)
+  // Email Verification Actions (for newly created Firebase Email/Password accounts)
+  document.getElementById('send-verification-email-btn')?.addEventListener('click', async () => {
+    const btn = document.getElementById('send-verification-email-btn');
+    if (btn) btn.disabled = true;
+    setAuthStatus('Sending verification link via Firebase Authentication...', 'loading');
+    try {
+      await sendVerificationEmailForCurrentUser();
+      setAuthStatus(
+        'Verification email sent. Open the link in your inbox, then tap "I Verified My Email — Continue".',
+        'success'
+      );
+    } catch (err) {
+      setAuthStatus(err.message || 'Could not send verification email.', 'error');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+
+  document.getElementById('check-verification-btn')?.addEventListener('click', async () => {
+    const btn = document.getElementById('check-verification-btn');
+    if (btn) btn.disabled = true;
+    setAuthStatus('Checking email verification status...', 'loading');
+    try {
+      const refreshedUser = await reloadCurrentAdminUser();
+      if (!refreshedUser) {
+        showAuthGate('Session ended. Sign in again.', 'error', { view: 'login' });
+        return;
+      }
+      await verifyUserAndOpenDashboard(refreshedUser);
+    } catch (err) {
+      setAuthStatus(err.message || 'Could not refresh verification status.', 'error');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+
+  document.getElementById('copy-unauthorized-uid-btn')?.addEventListener('click', async () => {
+    const uid = state.currentFirebaseUser?.uid || '';
+    if (!uid) return;
+    try {
+      await navigator.clipboard.writeText(uid);
+      setAuthStatus('Firebase UID copied to clipboard.', 'success');
+    } catch {
+      setAuthStatus(`Copy your Firebase UID manually: ${uid}`, 'info');
+    }
+  });
+
+  document.getElementById('unauthorized-retry-btn')?.addEventListener('click', async () => {
+    const btn = document.getElementById('unauthorized-retry-btn');
+    if (btn) btn.disabled = true;
+    try {
+      const refreshedUser = await reloadCurrentAdminUser();
+      if (!refreshedUser) {
+        showAuthGate('Session ended. Sign in again.', 'error', { view: 'login' });
+        return;
+      }
+      await verifyUserAndOpenDashboard(refreshedUser);
+    } catch (err) {
+      setAuthStatus(err?.message || 'Could not recheck authorization.', 'error');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+
+  // Logout triggers (Dashboard + Verify / Unauthorized / Backend Error Gates)
   const handleLogout = async () => {
     activeAuthVerificationSeq += 1;
     await logoutAdmin();
@@ -1224,6 +1291,7 @@ function bindEvents() {
   };
   document.getElementById('logout-btn')?.addEventListener('click', handleLogout);
   document.getElementById('topbar-logout-btn')?.addEventListener('click', handleLogout);
+  document.getElementById('verify-email-signout-btn')?.addEventListener('click', handleLogout);
   document.getElementById('unauthorized-signout-btn')?.addEventListener('click', handleLogout);
   document.getElementById('backend-signout-btn')?.addEventListener('click', handleLogout);
 
@@ -1602,9 +1670,25 @@ async function verifyUserAndOpenDashboard(user) {
     return;
   }
 
-  showAuthGate('Verifying administrator permissions with Cloud Functions...', 'loading', {
-    view: 'loading',
-  });
+  // If using direct Firestore Security Rules (without Cloud Functions), require verified email first
+  if (!isCloudFunctionsEnabled() && !user.emailVerified) {
+    const labelEl = document.getElementById('verify-email-account-label');
+    if (labelEl) labelEl.textContent = user.email || user.uid || 'Signed-in account';
+    showAuthGate(
+      'Click "Send Verification Email", confirm the link in your inbox, then tap "I Verified My Email — Continue".',
+      'info',
+      { view: 'verify_email' }
+    );
+    return;
+  }
+
+  showAuthGate(
+    isCloudFunctionsEnabled()
+      ? 'Verifying administrator permissions with Cloud Functions...'
+      : 'Verifying administrator permissions with Firebase Firestore Security Rules...',
+    'loading',
+    { view: 'loading' }
+  );
 
   try {
     const res = await verifyCurrentAdminSession();
@@ -1619,10 +1703,25 @@ async function verifyUserAndOpenDashboard(user) {
   } catch (err) {
     if (verificationSeq !== activeAuthVerificationSeq) return;
 
+    if (err?.needsEmailVerification) {
+      const labelEl = document.getElementById('verify-email-account-label');
+      if (labelEl) labelEl.textContent = user.email || user.uid || 'Signed-in account';
+      showAuthGate(
+        err.message || 'Verify your administrator email address to continue.',
+        'info',
+        { view: 'verify_email' }
+      );
+      return;
+    }
+
     if (err?.status === 403) {
       const accountEl = document.getElementById('unauthorized-account-label');
       if (accountEl) {
         accountEl.textContent = user.email || user.uid || 'Signed-in account';
+      }
+      const uidEl = document.getElementById('unauthorized-uid-label');
+      if (uidEl) {
+        uidEl.textContent = user.uid || 'Unavailable';
       }
       showAuthGate(err.message || 'This account is not authorized for admin access.', 'error', {
         view: 'unauthorized',
@@ -1642,10 +1741,10 @@ async function verifyUserAndOpenDashboard(user) {
     if (detailEl) {
       detailEl.textContent =
         err?.message ||
-        'Could not reach Firebase Cloud Functions to verify administrator authorization.';
+        'Could not confirm administrator authorization with Firebase.';
     }
     showAuthGate(
-      err?.message || 'Backend verification failed. Access stays locked until verified.',
+      err?.message || 'Verification failed. Access stays locked until verified.',
       'error',
       { view: 'backend_error' }
     );
@@ -1658,14 +1757,14 @@ async function initializeAuthFlow() {
     authUnsubscribe = null;
   }
 
-  showAuthGate('Checking Firebase configuration & backend connectivity...', 'loading', {
+  showAuthGate('Initializing Firebase Authentication...', 'loading', {
     view: 'loading',
   });
 
   const initState = await initializeAdminClient();
-  state.backendConfigured = Boolean(initState.firebaseReady && initState.backendConfigured);
+  state.backendConfigured = Boolean(initState.firebaseReady);
 
-  if (!state.backendConfigured) {
+  if (!initState.firebaseReady) {
     const listEl = document.getElementById('auth-config-list');
     if (listEl) {
       listEl.replaceChildren();
@@ -1674,7 +1773,7 @@ async function initializeAuthFlow() {
       });
     }
     showAuthGate(
-      'Configure your deployed Firebase Cloud Functions HTTPS endpoint to enable administrator login on GitHub Pages.',
+      'Firebase web configuration could not be loaded. Check firebase-applet-config.json.',
       'error',
       { view: 'config_required' }
     );

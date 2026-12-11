@@ -1,12 +1,21 @@
 import { resolveAdminApiUrl } from '../assets/js/config.js';
 import {
   changeSignedInAdminPassword,
+  deleteFirestoreCollectionDoc,
   getFirebaseContext,
   getFreshAdminIdToken,
+  loadAdminFirestoreWorkspace,
+  loadFirestoreAuditEvents,
+  recordFirestoreAuditEvent,
+  reloadCurrentUser,
+  saveFirestoreCollectionDoc,
+  saveFirestoreSiteDoc,
   sendAdminPasswordReset,
+  sendCurrentUserVerificationEmail,
   signInAdminWithEmailPassword,
   signOutAdmin,
   subscribeAuthState,
+  verifyAdminViaFirestore,
 } from '../assets/js/firebaseClient.js';
 
 export const ALLOWED_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
@@ -35,22 +44,18 @@ export async function initializeAdminClient() {
   }
 
   resolvedBackendUrl = resolveAdminApiUrl(firebaseConfig);
-  const backendConfigured = Boolean(resolvedBackendUrl);
+  const cloudFunctionsConfigured = Boolean(resolvedBackendUrl);
 
   const missingItems = [];
   if (!firebaseReady) {
     missingItems.push(configError || 'Valid Firebase web config in firebase-applet-config.json');
   }
-  if (!backendConfigured) {
-    missingItems.push(
-      'Deployed HTTPS Firebase Cloud Functions URL in assets/js/config.js (CLOUD_FUNCTIONS_CONFIG.adminApiUrl)'
-    );
-  }
 
   return {
     firebaseReady,
-    backendConfigured,
+    cloudFunctionsConfigured,
     adminApiUrl: resolvedBackendUrl,
+    mode: cloudFunctionsConfigured ? 'cloud-functions+firestore' : 'firebase-firestore',
     missingItems,
   };
 }
@@ -59,15 +64,17 @@ export function getResolvedAdminApiUrl() {
   return resolvedBackendUrl;
 }
 
+export function isCloudFunctionsEnabled() {
+  return Boolean(resolvedBackendUrl);
+}
+
 export async function observeAdminAuthState(callback) {
   return subscribeAuthState(callback, '..');
 }
 
 async function apiRequest(endpointPath, options = {}, { retriedOn401 = false } = {}) {
   if (!resolvedBackendUrl) {
-    const err = new Error(
-      'Firebase Cloud Functions endpoint is not configured yet. Deploy functions/ and set CLOUD_FUNCTIONS_CONFIG.adminApiUrl in assets/js/config.js.'
-    );
+    const err = new Error('Optional Cloud Functions endpoint is not configured.');
     err.code = 'BACKEND_URL_MISSING';
     err.status = 503;
     throw err;
@@ -105,14 +112,14 @@ async function apiRequest(endpointPath, options = {}, { retriedOn401 = false } =
     window.clearTimeout(timeoutId);
     if (networkErr?.name === 'AbortError') {
       const timeoutErr = new Error(
-        'Backend verification timed out after 12 seconds. Check that your Cloud Function is deployed and reachable.'
+        'Backend verification timed out after 12 seconds. Check your internet connection and retry.'
       );
       timeoutErr.isTimeout = true;
       timeoutErr.status = 504;
       throw timeoutErr;
     }
     const fetchErr = new Error(
-      'Unable to reach the Firebase Cloud Functions backend. Verify the deployed HTTPS URL and ALLOWED_ORIGINS CORS secret.'
+      'Unable to reach the Firebase Cloud Functions backend. Verify the HTTPS URL and ALLOWED_ORIGINS secret.'
     );
     fetchErr.isNetworkError = true;
     fetchErr.status = 503;
@@ -150,11 +157,24 @@ async function apiRequest(endpointPath, options = {}, { retriedOn401 = false } =
 }
 
 export async function verifyCurrentAdminSession() {
-  return apiRequest('/session', { method: 'GET', forceTokenRefresh: true });
+  if (resolvedBackendUrl) {
+    return apiRequest('/session', { method: 'GET', forceTokenRefresh: true });
+  }
+  const result = await verifyAdminViaFirestore('..');
+  await recordFirestoreAuditEvent('admin_session_verified', 'Verified via Firestore Security Rules', '..');
+  return result;
 }
 
 export async function signInWithEmailAndPassword(email, password) {
   return signInAdminWithEmailPassword(email, password, '..');
+}
+
+export async function sendVerificationEmailForCurrentUser() {
+  return sendCurrentUserVerificationEmail('..');
+}
+
+export async function reloadCurrentAdminUser() {
+  return reloadCurrentUser('..');
 }
 
 export async function requestPasswordReset(email) {
@@ -168,6 +188,7 @@ export async function requestPasswordReset(email) {
 
 export async function changeAdminPassword(currentPassword, newPassword) {
   await changeSignedInAdminPassword(currentPassword, newPassword, '..');
+  await recordFirestoreAuditEvent('password_changed', 'Administrator updated Firebase Auth password', '..');
   return { ok: true };
 }
 
@@ -180,21 +201,116 @@ export async function logoutAdmin() {
 }
 
 export async function loadAdminWorkspace() {
-  return apiRequest('/workspace', { method: 'GET' });
+  const [firestoreData, cloudRes] = await Promise.all([
+    loadAdminFirestoreWorkspace('..').catch((err) => {
+      if (String(err?.code || '') === 'permission-denied') {
+        const denied = new Error('Administrator authorization required to load workspace.');
+        denied.status = 403;
+        throw denied;
+      }
+      return null;
+    }),
+    resolvedBackendUrl
+      ? apiRequest('/workspace', { method: 'GET' }).catch((err) => {
+          if (err?.status === 401 || err?.status === 403) throw err;
+          return null;
+        })
+      : Promise.resolve(null),
+  ]);
+
+  const merged = {
+    ...(cloudRes?.workspace || {}),
+    ...(firestoreData || {}),
+  };
+
+  return {
+    workspace: Object.keys(merged).length > 0 ? merged : null,
+    source: resolvedBackendUrl ? 'firestore+cloud-functions' : 'firestore',
+  };
+}
+
+export async function saveAdminSiteDoc(docKey, localFileName, payload, syncDataOverride = null) {
+  if (docKey) {
+    await saveFirestoreSiteDoc(docKey, payload, '..');
+    await recordFirestoreAuditEvent('site_doc_saved', `Updated ${docKey}`, '..');
+  }
+  if (resolvedBackendUrl && localFileName) {
+    await apiRequest('/local-sync', {
+      method: 'POST',
+      body: JSON.stringify({ file: localFileName, data: syncDataOverride ?? payload }),
+    });
+  }
+}
+
+export async function saveAdminCollectionEntry(collectionName, entry, localSyncFile, localData) {
+  if (collectionName && entry) {
+    await saveFirestoreCollectionDoc(collectionName, entry, '..');
+    await recordFirestoreAuditEvent('entry_saved', `Saved ${collectionName}/${entry.id || ''}`, '..');
+  }
+  if (resolvedBackendUrl && localSyncFile) {
+    await apiRequest('/local-sync', {
+      method: 'POST',
+      body: JSON.stringify({ file: localSyncFile, data: localData }),
+    });
+  }
+}
+
+export async function deleteAdminCollectionEntry(collectionName, docId, localSyncFile, localData) {
+  if (collectionName && docId) {
+    await deleteFirestoreCollectionDoc(collectionName, docId, '..');
+    await recordFirestoreAuditEvent('entry_deleted', `Deleted ${collectionName}/${docId}`, '..');
+  }
+  if (resolvedBackendUrl && localSyncFile) {
+    await apiRequest('/local-sync', {
+      method: 'POST',
+      body: JSON.stringify({ file: localSyncFile, data: localData }),
+    });
+  }
 }
 
 export async function syncLocalPublicJson(file, data) {
-  return apiRequest('/local-sync', {
-    method: 'POST',
-    body: JSON.stringify({ file, data }),
-  });
+  if (file === 'memories.json' && Array.isArray(data?.categories)) {
+    await saveFirestoreSiteDoc('memoriesMeta', { categories: data.categories }, '..');
+  } else if (file === 'journal.json' && Array.isArray(data?.categories)) {
+    await saveFirestoreSiteDoc('journalMeta', { categories: data.categories }, '..');
+  }
+
+  if (resolvedBackendUrl) {
+    return apiRequest('/local-sync', {
+      method: 'POST',
+      body: JSON.stringify({ file, data }),
+    });
+  }
+  return { ok: true, mode: 'firebase-firestore' };
 }
 
 export async function fetchSecurityOverview() {
-  return apiRequest('/security', { method: 'GET' });
+  if (resolvedBackendUrl) {
+    return apiRequest('/security', { method: 'GET' });
+  }
+
+  const { auth } = await getFirebaseContext('..');
+  const user = auth.currentUser;
+  const events = await loadFirestoreAuditEvents(25, '..').catch(() => []);
+  return {
+    authMethod: 'Firebase Authentication (Email + Password) & Firestore Security Rules',
+    allowlistMode: 'Server-Enforced Firestore Rules (Verified Owner / Admin Registry)',
+    adminEmail: user?.email || '',
+    adminUid: user?.uid || '',
+    githubConfigured: false,
+    githubRepo: 'Live Firestore Sync (Optional Cloud Functions GitHub Sync Not Configured)',
+    githubBranch: 'Firestore Live',
+    events,
+  };
 }
 
 export async function uploadAdminImage(folder, file, prefix = 'img') {
+  if (!resolvedBackendUrl) {
+    throw new Error(
+      'Direct file upload to GitHub requires optional Cloud Functions deployment. Paste an HTTPS image URL or existing ./assets/images/... path in the image field instead.'
+    );
+  }
+
   const optimized = await optimizeImageForUpload(file);
   const filename = buildSuggestedImageFilename(prefix, optimized.ext);
   const base64 = await blobToBase64(optimized.blob);
