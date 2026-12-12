@@ -1,13 +1,10 @@
-import {
-  ALLOWED_IMAGE_MIMES,
-  uploadAdminImage,
-} from './adminApiClient.js';
-import { isSafeHttpOrRelativeUrl, resolveAssetUrl } from '../assets/js/dataService.js';
+import { resolveAssetUrl } from '../assets/js/dataService.js';
 import {
   DEFAULT_MEMORY_CATEGORIES,
   formatMemoryDate,
   normalizeMemoryImages,
 } from '../assets/js/memoriesService.js';
+import { probeImageLoadable, validateImageReference } from './imageReferenceHelper.js';
 
 function createEl(tag, className, text) {
   const el = document.createElement(tag);
@@ -33,7 +30,6 @@ export function createMemoryManager({
   let editingId = null;
   let draftImages = [];
   let coverIndex = 0;
-  let replaceTargetIdx = null;
 
   const getCategories = () => {
     const raw = getMemoriesState();
@@ -82,22 +78,38 @@ export function createMemoryManager({
     draftImages.forEach((imgItem, idx) => {
       const card = createEl('div', `mem-img-tile${idx === coverIndex ? ' is-cover' : ''}`);
       const img = document.createElement('img');
-      img.src = imgItem.url ? resolveAssetUrl(imgItem.url, '..') : '';
+      const initialCheck = validateImageReference(imgItem.url, { allowEmpty: true });
+      const initialSrc =
+        initialCheck.valid && initialCheck.normalized ? resolveAssetUrl(initialCheck.normalized, '..') : '';
+      img.src = initialSrc;
       img.alt = imgItem.alt || 'Memory preview';
+      img.referrerPolicy = 'no-referrer';
+      if (!initialSrc) img.hidden = true;
       card.appendChild(img);
+
+      const statusNote = createEl('p', 'upload-status-text', '');
+      statusNote.hidden = true;
 
       const pathInput = createEl('input', 'form-input');
       pathInput.type = 'text';
-      pathInput.placeholder = './assets/images/memories/photo.jpg';
+      pathInput.placeholder = 'https://... or ./assets/images/memories/photo.jpg';
       pathInput.value = imgItem.url || '';
-      pathInput.setAttribute('aria-label', `Image path for photo ${idx + 1}`);
+      pathInput.setAttribute('aria-label', `Image URL or repository path for photo ${idx + 1}`);
       pathInput.addEventListener('input', () => {
         imgItem.url = pathInput.value.trim();
-        if (isSafeHttpOrRelativeUrl(imgItem.url)) {
-          img.src = resolveAssetUrl(imgItem.url, '..');
+        const check = validateImageReference(imgItem.url, { allowEmpty: true });
+        if (check.valid && check.normalized) {
+          img.hidden = false;
+          img.src = resolveAssetUrl(check.normalized, '..');
+          statusNote.hidden = true;
+        } else if (!imgItem.url) {
+          img.hidden = true;
+          img.removeAttribute('src');
+          statusNote.hidden = true;
         }
       });
       card.appendChild(pathInput);
+      card.appendChild(statusNote);
 
       const altInput = createEl('input', 'form-input');
       altInput.type = 'text';
@@ -122,11 +134,41 @@ export function createMemoryManager({
         renderDraftImagesGrid();
       });
 
-      const replaceBtn = createEl('button', 'btn btn-secondary btn-sm', 'Replace');
-      replaceBtn.type = 'button';
-      replaceBtn.addEventListener('click', () => {
-        replaceTargetIdx = idx;
-        document.getElementById('mem-replace-file')?.click();
+      const validateBtn = createEl('button', 'btn btn-secondary btn-sm', 'Validate');
+      validateBtn.type = 'button';
+      validateBtn.addEventListener('click', async () => {
+        const previousSrc = img.getAttribute('src') || '';
+        const wasHidden = img.hidden;
+        validateBtn.disabled = true;
+        validateBtn.textContent = 'Checking...';
+        try {
+          const probe = await probeImageLoadable(pathInput.value, { rootPrefix: '..' });
+          if (probe.ok) {
+            imgItem.url = probe.normalized;
+            pathInput.value = probe.normalized;
+            img.hidden = false;
+            img.src = probe.resolvedSrc;
+            statusNote.hidden = false;
+            statusNote.className = 'upload-status-text is-success';
+            statusNote.textContent =
+              probe.width && probe.height
+                ? `Verified (${probe.width}×${probe.height})`
+                : 'Image reference verified.';
+            showToast(`Photo #${idx + 1} verified.`);
+          } else {
+            if (previousSrc) {
+              img.src = previousSrc;
+              img.hidden = wasHidden;
+            }
+            statusNote.hidden = false;
+            statusNote.className = 'upload-status-text is-error';
+            statusNote.textContent = probe.error || 'Could not load image.';
+            showToast(probe.error || `Photo #${idx + 1} failed validation.`, true);
+          }
+        } finally {
+          validateBtn.disabled = false;
+          validateBtn.textContent = 'Validate';
+        }
       });
 
       const leftBtn = createEl('button', 'btn btn-ghost btn-sm', '←');
@@ -162,7 +204,7 @@ export function createMemoryManager({
         renderDraftImagesGrid();
       });
 
-      actions.append(coverBtn, replaceBtn, leftBtn, rightBtn, rmBtn);
+      actions.append(coverBtn, validateBtn, leftBtn, rightBtn, rmBtn);
       card.appendChild(actions);
       grid.appendChild(card);
     });
@@ -170,7 +212,6 @@ export function createMemoryManager({
 
   const openComposer = (existing = null) => {
     editingId = existing?.id || null;
-    replaceTargetIdx = null;
 
     const listCard = document.getElementById('memories-list-card');
     const composerCard = document.getElementById('memory-composer-card');
@@ -228,16 +269,23 @@ export function createMemoryManager({
     if (!caption) {
       throw new Error('Please write a caption or experience description.');
     }
-    if (draftImages.length === 0 || draftImages.some((d) => !isSafeHttpOrRelativeUrl(d.url))) {
-      throw new Error('Add at least one valid image path or uploaded photo.');
+    if (draftImages.length === 0) {
+      throw new Error('Add at least one valid HTTPS image URL or ./assets/images/... repository path.');
     }
+
+    const preparedImages = draftImages.map((d, idx) => {
+      const check = validateImageReference(d.url, { allowEmpty: false });
+      if (!check.valid) {
+        throw new Error(`Photo #${idx + 1}: ${check.error}`);
+      }
+      return {
+        url: check.normalized,
+        alt: (d.alt || altText || title || 'Memory photograph').trim(),
+      };
+    });
 
     const items = getItems();
     const existing = editingId ? items.find((m) => m.id === editingId) : null;
-    const preparedImages = draftImages.map((d) => ({
-      url: d.url.trim(),
-      alt: (d.alt || altText || title || 'Memory photograph').trim(),
-    }));
     const coverImage = preparedImages[coverIndex]?.url || preparedImages[0]?.url || '';
     const publishedDate =
       targetStatus === 'published'
@@ -280,8 +328,12 @@ export function createMemoryManager({
             showToast('Keep at least one memory category.', true);
             return;
           }
-          await onSaveCategories(categories.filter((c) => c !== cat));
-          renderTable();
+          try {
+            await onSaveCategories(categories.filter((c) => c !== cat));
+            renderTable();
+          } catch (err) {
+            showToast(err.message || 'Could not remove memory category.', true);
+          }
         });
         chip.appendChild(rmBtn);
         catList.appendChild(chip);
@@ -313,8 +365,13 @@ export function createMemoryManager({
       upBtn.addEventListener('click', async () => {
         const prev = filtered[idx - 1];
         if (!prev) return;
-        await onSaveMemory({ ...mem, order: prev.order ?? idx });
-        await onSaveMemory({ ...prev, order: mem.order ?? idx + 1 });
+        const reindexed = filtered.map((m, i) => ({ ...m, order: i + 1 }));
+        try {
+          await onSaveMemory({ ...reindexed[idx], order: idx });
+          await onSaveMemory({ ...reindexed[idx - 1], order: idx + 1 });
+        } catch (err) {
+          showToast(err.message || 'Could not reorder memory.', true);
+        }
       });
       const downBtn = createEl('button', 'btn btn-ghost btn-sm', '↓');
       downBtn.type = 'button';
@@ -322,8 +379,13 @@ export function createMemoryManager({
       downBtn.addEventListener('click', async () => {
         const next = filtered[idx + 1];
         if (!next) return;
-        await onSaveMemory({ ...mem, order: next.order ?? idx + 2 });
-        await onSaveMemory({ ...next, order: mem.order ?? idx + 1 });
+        const reindexed = filtered.map((m, i) => ({ ...m, order: i + 1 }));
+        try {
+          await onSaveMemory({ ...reindexed[idx], order: idx + 2 });
+          await onSaveMemory({ ...reindexed[idx + 1], order: idx + 1 });
+        } catch (err) {
+          showToast(err.message || 'Could not reorder memory.', true);
+        }
       });
       orderTd.append(upBtn, downBtn);
 
@@ -369,18 +431,27 @@ export function createMemoryManager({
       pubBtn.type = 'button';
       pubBtn.addEventListener('click', async () => {
         const nextStatus = isPub ? 'draft' : 'published';
-        await onSaveMemory({
-          ...mem,
-          status: nextStatus,
-          publishedDate: nextStatus === 'published' ? mem.publishedDate || new Date().toISOString() : mem.publishedDate || '',
-        });
+        try {
+          await onSaveMemory({
+            ...mem,
+            status: nextStatus,
+            publishedDate: nextStatus === 'published' ? mem.publishedDate || new Date().toISOString() : mem.publishedDate || '',
+          });
+        } catch (err) {
+          showToast(err.message || 'Could not update memory status.', true);
+        }
       });
 
       const delBtn = createEl('button', 'btn btn-danger btn-sm', 'Delete');
       delBtn.type = 'button';
       delBtn.addEventListener('click', async () => {
         const ok = await onConfirm(`Delete "${mem.title || 'this memory'}" permanently?`);
-        if (ok) await onDeleteMemory(mem.id);
+        if (!ok) return;
+        try {
+          await onDeleteMemory(mem.id);
+        } catch (err) {
+          showToast(err.message || 'Could not delete memory.', true);
+        }
       });
 
       actBtns.append(previewBtn, editBtn, pubBtn, delBtn);
@@ -391,64 +462,19 @@ export function createMemoryManager({
     });
   };
 
-  const handleUploadFiles = async (fileList) => {
-    const files = Array.from(fileList || []);
-    if (files.length === 0) return;
-
-    for (const file of files) {
-      if (!ALLOWED_IMAGE_MIMES.has(file.type)) {
-        showToast(`Skipped "${file.name}": only JPG, PNG, or WebP supported.`, true);
-        continue;
-      }
-      try {
-        const uploaded = await uploadAdminImage('memories', file, 'mem');
-        draftImages.push({
-          id: `up-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          url: uploaded.path,
-          alt: '',
-        });
-        showToast(`Uploaded ${uploaded.filename}`);
-      } catch (err) {
-        showToast(err.message || `Upload failed for ${file.name}`, true);
-      }
-    }
-    renderDraftImagesGrid();
-  };
-
   const init = () => {
     document.getElementById('add-memory-btn')?.addEventListener('click', () => openComposer(null));
     document.getElementById('mem-cancel-btn')?.addEventListener('click', closeComposer);
-    document.getElementById('mem-add-photos-btn')?.addEventListener('click', () => {
-      document.getElementById('mem-images-file')?.click();
-    });
     document.getElementById('mem-add-path-btn')?.addEventListener('click', () => {
       draftImages.push({
-        id: `path-${Date.now()}`,
-        url: './assets/images/memories/',
+        id: `path-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        url: '',
         alt: '',
       });
       renderDraftImagesGrid();
-    });
-
-    document.getElementById('mem-images-file')?.addEventListener('change', async (e) => {
-      await handleUploadFiles(e.target.files);
-      e.target.value = '';
-    });
-
-    document.getElementById('mem-replace-file')?.addEventListener('change', async (e) => {
-      const file = e.target.files?.[0];
-      e.target.value = '';
-      if (!file || replaceTargetIdx === null || !draftImages[replaceTargetIdx]) return;
-      try {
-        const uploaded = await uploadAdminImage('memories', file, 'mem');
-        draftImages[replaceTargetIdx].url = uploaded.path;
-        renderDraftImagesGrid();
-        showToast('Memory photo replaced.');
-      } catch (err) {
-        showToast(err.message || 'Could not replace image.', true);
-      } finally {
-        replaceTargetIdx = null;
-      }
+      const grid = document.getElementById('mem-images-preview-grid');
+      const lastInput = grid?.querySelector('.mem-img-tile:last-child input[type="text"]');
+      lastInput?.focus();
     });
 
     document.getElementById('mem-preview-btn')?.addEventListener('click', () => {
@@ -497,10 +523,14 @@ export function createMemoryManager({
         showToast('Memory category already exists.', true);
         return;
       }
-      input.value = '';
-      await onSaveCategories([...cats, cat]);
-      populateCategorySelect(cat);
-      renderTable();
+      try {
+        await onSaveCategories([...cats, cat]);
+        if (input) input.value = '';
+        populateCategorySelect(cat);
+        renderTable();
+      } catch (err) {
+        showToast(err.message || 'Could not add memory category.', true);
+      }
     });
   };
 

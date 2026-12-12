@@ -54,58 +54,95 @@ function deriveRootFromDataPath(basePath) {
 }
 
 export async function loadMemoriesData(basePath = './data', options = {}) {
-  const [data, remote] = await Promise.all([
-    fetchJson(`${basePath}/memories.json`, { categories: [], items: [] }, options),
-    options.skipFirestore ? Promise.resolve(null) : loadPublicFirestoreBundle(deriveRootFromDataPath(basePath)),
-  ]);
+  const rootPrefix = deriveRootFromDataPath(basePath);
+  const remote = options.skipFirestore ? null : await loadPublicFirestoreBundle(rootPrefix);
 
-  const jsonItems = Array.isArray(data?.items)
-    ? data.items.filter((m) => m && m.status === 'published')
-    : [];
-  const remoteItems = Array.isArray(remote?.memories)
-    ? remote.memories.filter((m) => m && m.status === 'published')
-    : [];
-  const remoteCategories = Array.isArray(remote?.siteDocs?.memoriesMeta?.categories)
-    ? remote.siteDocs.memoriesMeta.categories
-    : [];
+  if (remote?.connected) {
+    const remoteItems = Array.isArray(remote.memories)
+      ? remote.memories.filter((m) => m && m.status === 'published')
+      : [];
+    const remoteCategories = Array.isArray(remote.siteDocs?.memoriesMeta?.categories)
+      ? remote.siteDocs.memoriesMeta.categories
+      : null;
 
+    if (remoteCategories) {
+      return {
+        categories: remoteCategories,
+        items: remoteItems,
+        dataSource: 'firestore',
+      };
+    }
+
+    const fallbackMeta = await fetchJson(`${basePath}/memories.json`, { categories: [], items: [] }, options);
+    return {
+      categories: Array.isArray(fallbackMeta?.categories) ? fallbackMeta.categories : [],
+      items: remoteItems,
+      dataSource: 'firestore',
+    };
+  }
+
+  const data = await fetchJson(`${basePath}/memories.json`, { categories: [], items: [] }, options);
   return {
-    categories: remoteCategories.length > 0
-      ? remoteCategories
-      : (Array.isArray(data?.categories) ? data.categories : []),
-    items: remoteItems.length > 0 ? remoteItems : jsonItems,
+    categories: Array.isArray(data?.categories) ? data.categories : [],
+    items: Array.isArray(data?.items) ? data.items.filter((m) => m && m.status === 'published') : [],
+    dataSource: 'static-fallback',
   };
 }
 
 export async function loadJournalData(basePath = './data', options = {}) {
-  const [data, remote] = await Promise.all([
-    fetchJson(`${basePath}/journal.json`, { categories: [], items: [] }, options),
-    options.skipFirestore ? Promise.resolve(null) : loadPublicFirestoreBundle(deriveRootFromDataPath(basePath)),
-  ]);
+  const rootPrefix = deriveRootFromDataPath(basePath);
+  const remote = options.skipFirestore ? null : await loadPublicFirestoreBundle(rootPrefix);
 
-  const jsonItems = Array.isArray(data?.items)
-    ? data.items.filter((j) => j && j.status === 'published')
-    : [];
-  const remoteItems = Array.isArray(remote?.journal)
-    ? remote.journal.filter((j) => j && j.status === 'published')
-    : [];
-  const remoteCategories = Array.isArray(remote?.siteDocs?.journalMeta?.categories)
-    ? remote.siteDocs.journalMeta.categories
-    : [];
+  if (remote?.connected) {
+    const remoteItems = Array.isArray(remote.journal)
+      ? remote.journal.filter((j) => j && j.status === 'published')
+      : [];
+    const remoteCategories = Array.isArray(remote.siteDocs?.journalMeta?.categories)
+      ? remote.siteDocs.journalMeta.categories
+      : null;
 
+    if (remoteCategories) {
+      return {
+        categories: remoteCategories,
+        items: remoteItems,
+        dataSource: 'firestore',
+      };
+    }
+
+    const fallbackMeta = await fetchJson(`${basePath}/journal.json`, { categories: [], items: [] }, options);
+    return {
+      categories: Array.isArray(fallbackMeta?.categories) ? fallbackMeta.categories : [],
+      items: remoteItems,
+      dataSource: 'firestore',
+    };
+  }
+
+  const data = await fetchJson(`${basePath}/journal.json`, { categories: [], items: [] }, options);
   return {
-    categories: remoteCategories.length > 0
-      ? remoteCategories
-      : (Array.isArray(data?.categories) ? data.categories : []),
-    items: remoteItems.length > 0 ? remoteItems : jsonItems,
+    categories: Array.isArray(data?.categories) ? data.categories : [],
+    items: Array.isArray(data?.items) ? data.items.filter((j) => j && j.status === 'published') : [],
+    dataSource: 'static-fallback',
   };
 }
 
 export async function loadDigitalPresenceData(basePath = './data', options = {}) {
+  const rootPrefix = deriveRootFromDataPath(basePath);
+  const remote = options.skipFirestore ? null : await loadPublicFirestoreBundle(rootPrefix);
+  const remoteDp = remote?.siteDocs?.digitalPresence;
+
+  if (remote?.connected && remoteDp && Array.isArray(remoteDp.items)) {
+    return {
+      categories: Array.isArray(remoteDp.categories) ? remoteDp.categories : [],
+      items: remoteDp.items,
+      dataSource: 'firestore',
+    };
+  }
+
   const data = await fetchJson(`${basePath}/digitalPresence.json`, { categories: [], items: [] }, options);
   return {
     categories: Array.isArray(data?.categories) ? data.categories : [],
     items: Array.isArray(data?.items) ? data.items : [],
+    dataSource: remote?.connected ? 'firestore-partial' : 'static-fallback',
   };
 }
 
@@ -138,15 +175,28 @@ export async function loadPortfolioData(basePath = './data', options = {}) {
     options.skipFirestore ? Promise.resolve(null) : loadPublicFirestoreBundle(rootPrefix),
   ]);
 
+  const firestoreConnected = Boolean(remote?.connected);
   const siteDocs = remote?.siteDocs || {};
   const hasRemoteObj = (obj) => Boolean(obj && typeof obj === 'object' && Object.keys(obj).length > 0);
 
-  // Prefer live Firestore documents saved from /admin/, falling back seamlessly to static /data/*.json
+  // Authoritative Firestore documents win without merging stale static arrays over live edits.
+  // Static /data/*.json files act strictly as initial baseline or offline fallback when Firestore is unreachable.
   const profile = hasRemoteObj(siteDocs.profile)
-    ? { ...(profileJson || {}), ...siteDocs.profile }
+    ? siteDocs.profile
     : (profileJson || {});
   const settings = hasRemoteObj(siteDocs.settings)
-    ? { ...(settingsJson || {}), ...siteDocs.settings }
+    ? {
+        ...(settingsJson || {}),
+        ...siteDocs.settings,
+        sectionVisibility: {
+          ...(settingsJson?.sectionVisibility || {}),
+          ...(siteDocs.settings?.sectionVisibility || {}),
+        },
+        contact: {
+          ...(settingsJson?.contact || {}),
+          ...(siteDocs.settings?.contact || {}),
+        },
+      }
     : (settingsJson || {});
   const skills = hasRemoteObj(siteDocs.skills) && Array.isArray(siteDocs.skills.items)
     ? siteDocs.skills
@@ -164,20 +214,18 @@ export async function loadPortfolioData(basePath = './data', options = {}) {
     ? siteDocs.digitalPresence
     : (digitalPresenceJson && Array.isArray(digitalPresenceJson.items) ? digitalPresenceJson : { categories: [], items: [] });
 
-  // Strict public isolation: drafts are always stripped from public views
+  // Strict public isolation: drafts are always stripped from public views.
+  // When Firestore is connected and returned the collection snapshot (even if empty),
+  // Firestore is authoritative — never resurrect stale static fallback entries.
   const publicJsonProjects = Array.isArray(projectsJson)
     ? projectsJson.filter((p) => p && p.published !== false)
     : [];
-  const remoteProjects = Array.isArray(remote?.projects)
+  const projects = firestoreConnected && Array.isArray(remote?.projects)
     ? remote.projects.filter((p) => p && p.published === true)
-    : [];
-  const projects = remoteProjects.length > 0 ? remoteProjects : publicJsonProjects;
+    : publicJsonProjects;
 
   const publicJsonMemories = Array.isArray(memoriesJson?.items)
     ? memoriesJson.items.filter((m) => m && m.status === 'published')
-    : [];
-  const remoteMemories = Array.isArray(remote?.memories)
-    ? remote.memories.filter((m) => m && m.status === 'published')
     : [];
   const remoteMemCategories = Array.isArray(siteDocs.memoriesMeta?.categories)
     ? siteDocs.memoriesMeta.categories
@@ -186,14 +234,13 @@ export async function loadPortfolioData(basePath = './data', options = {}) {
     categories: remoteMemCategories.length > 0
       ? remoteMemCategories
       : (Array.isArray(memoriesJson?.categories) ? memoriesJson.categories : []),
-    items: remoteMemories.length > 0 ? remoteMemories : publicJsonMemories,
+    items: firestoreConnected && Array.isArray(remote?.memories)
+      ? remote.memories.filter((m) => m && m.status === 'published')
+      : publicJsonMemories,
   };
 
   const publicJsonJournal = Array.isArray(journalJson?.items)
     ? journalJson.items.filter((j) => j && j.status === 'published')
-    : [];
-  const remoteJournal = Array.isArray(remote?.journal)
-    ? remote.journal.filter((j) => j && j.status === 'published')
     : [];
   const remoteJournalCategories = Array.isArray(siteDocs.journalMeta?.categories)
     ? siteDocs.journalMeta.categories
@@ -202,7 +249,9 @@ export async function loadPortfolioData(basePath = './data', options = {}) {
     categories: remoteJournalCategories.length > 0
       ? remoteJournalCategories
       : (Array.isArray(journalJson?.categories) ? journalJson.categories : []),
-    items: remoteJournal.length > 0 ? remoteJournal : publicJsonJournal,
+    items: firestoreConnected && Array.isArray(remote?.journal)
+      ? remote.journal.filter((j) => j && j.status === 'published')
+      : publicJsonJournal,
   };
 
   return {
@@ -216,6 +265,7 @@ export async function loadPortfolioData(basePath = './data', options = {}) {
     journal,
     digitalPresence,
     settings,
-    firestoreConnected: Boolean(remote?.connected),
+    firestoreConnected,
+    dataSource: firestoreConnected ? 'firestore' : 'static-fallback',
   };
 }

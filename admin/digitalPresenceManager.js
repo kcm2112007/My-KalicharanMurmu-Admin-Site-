@@ -1,4 +1,3 @@
-import { uploadAdminImage } from './adminApiClient.js';
 import { resolveAssetUrl } from '../assets/js/dataService.js';
 import {
   DEFAULT_PLATFORM_CATEGORIES,
@@ -8,6 +7,7 @@ import {
   isStrictExternalWebUrl,
   normalizeDigitalPresenceItem,
 } from '../assets/js/digitalPresenceService.js';
+import { probeImageLoadable, validateImageReference } from './imageReferenceHelper.js';
 
 function createEl(tag, className, text) {
   const el = document.createElement(tag);
@@ -63,17 +63,31 @@ export function createDigitalPresenceManager({
     }
   };
 
+  let lastValidLogoSrc = '';
+
+  const setLogoStatus = (message = '', tone = 'info') => {
+    const el = document.getElementById('dp-logo-status');
+    if (!el) return;
+    el.hidden = !message;
+    el.textContent = message;
+    el.className = `upload-status-text${tone === 'error' ? ' is-error' : tone === 'success' ? ' is-success' : ''}`;
+  };
+
   const updateLogoPreviewBox = (logoUrl) => {
     const img = document.getElementById('dp-logo-preview');
     const clearBtn = document.getElementById('dp-logo-clear-btn');
     const trimmed = String(logoUrl || '').trim();
+    const check = validateImageReference(trimmed, { allowEmpty: true });
     if (img) {
-      if (trimmed) {
-        img.src = resolveAssetUrl(trimmed, '..');
+      if (check.valid && check.normalized) {
+        const resolved = resolveAssetUrl(check.normalized, '..');
+        img.src = resolved;
         img.hidden = false;
-      } else {
+        lastValidLogoSrc = resolved;
+      } else if (!trimmed) {
         img.removeAttribute('src');
         img.hidden = true;
+        lastValidLogoSrc = '';
       }
     }
     if (clearBtn) clearBtn.hidden = !trimmed;
@@ -177,6 +191,7 @@ export function createDigitalPresenceManager({
 
     populateCategorySelect(existing?.category || 'My Websites');
     populateIconSelect(existing?.iconKey || 'globe');
+    setLogoStatus('');
     updateLogoPreviewBox(existing?.logoUrl || '');
     renderLivePreview();
   };
@@ -202,6 +217,12 @@ export function createDigitalPresenceManager({
       return;
     }
 
+    const logoCheck = validateImageReference(values.logoUrl, { allowEmpty: true });
+    if (!logoCheck.valid) {
+      showToast(logoCheck.error, true);
+      return;
+    }
+
     const data = getData();
     const sorted = [...data.items].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
     const existing = editingId ? sorted.find((i) => i.id === editingId) : null;
@@ -212,7 +233,7 @@ export function createDigitalPresenceManager({
       displayTitle: values.displayTitle || values.platformName,
       url: values.url,
       iconKey: values.iconKey || 'globe',
-      logoUrl: values.logoUrl,
+      logoUrl: logoCheck.normalized,
       description: values.description,
       category: values.category || 'Other',
       featured: values.featured,
@@ -224,8 +245,12 @@ export function createDigitalPresenceManager({
       ? sorted.map((i) => (i.id === editingId ? entry : i))
       : [...sorted, entry];
 
-    await onSaveAll({ categories: data.categories, items: nextItems });
-    closeComposer();
+    try {
+      await onSaveAll({ categories: data.categories, items: nextItems });
+      closeComposer();
+    } catch (err) {
+      showToast(err.message || 'Could not save digital platform.', true);
+    }
   };
 
   const renderTable = () => {
@@ -246,8 +271,12 @@ export function createDigitalPresenceManager({
             showToast('Keep at least one category.', true);
             return;
           }
-          await onSaveAll({ ...data, categories: data.categories.filter((c) => c !== cat) });
-          renderTable();
+          try {
+            await onSaveAll({ ...data, categories: data.categories.filter((c) => c !== cat) });
+            renderTable();
+          } catch (err) {
+            showToast(err.message || 'Could not remove category.', true);
+          }
         });
         chip.appendChild(rmBtn);
         catList.appendChild(chip);
@@ -272,7 +301,11 @@ export function createDigitalPresenceManager({
         const next = [...sorted];
         const [moved] = next.splice(index, 1);
         next.splice(index - 1, 0, moved);
-        await onSaveAll({ ...data, items: next.map((x, idx) => ({ ...x, order: idx + 1 })) });
+        try {
+          await onSaveAll({ ...data, items: next.map((x, idx) => ({ ...x, order: idx + 1 })) });
+        } catch (err) {
+          showToast(err.message || 'Could not reorder platform.', true);
+        }
       });
 
       const downBtn = createEl('button', 'btn btn-ghost btn-sm', '↓');
@@ -282,7 +315,11 @@ export function createDigitalPresenceManager({
         const next = [...sorted];
         const [moved] = next.splice(index, 1);
         next.splice(index + 1, 0, moved);
-        await onSaveAll({ ...data, items: next.map((x, idx) => ({ ...x, order: idx + 1 })) });
+        try {
+          await onSaveAll({ ...data, items: next.map((x, idx) => ({ ...x, order: idx + 1 })) });
+        } catch (err) {
+          showToast(err.message || 'Could not reorder platform.', true);
+        }
       });
       orderTd.append(upBtn, downBtn);
 
@@ -304,7 +341,11 @@ export function createDigitalPresenceManager({
       visBtn.type = 'button';
       visBtn.addEventListener('click', async () => {
         const nextItems = sorted.map((x) => (x.id === item.id ? { ...x, visible: !x.visible } : x));
-        await onSaveAll({ ...data, items: nextItems });
+        try {
+          await onSaveAll({ ...data, items: nextItems });
+        } catch (err) {
+          showToast(err.message || 'Could not update visibility.', true);
+        }
       });
       visTd.appendChild(visBtn);
 
@@ -313,7 +354,11 @@ export function createDigitalPresenceManager({
       featBtn.type = 'button';
       featBtn.addEventListener('click', async () => {
         const nextItems = sorted.map((x) => (x.id === item.id ? { ...x, featured: !x.featured } : x));
-        await onSaveAll({ ...data, items: nextItems });
+        try {
+          await onSaveAll({ ...data, items: nextItems });
+        } catch (err) {
+          showToast(err.message || 'Could not update featured status.', true);
+        }
       });
       featTd.appendChild(featBtn);
 
@@ -328,7 +373,11 @@ export function createDigitalPresenceManager({
       delBtn.addEventListener('click', async () => {
         const ok = await onConfirm(`Delete platform "${item.displayTitle}"?`);
         if (!ok) return;
-        await onSaveAll({ ...data, items: sorted.filter((x) => x.id !== item.id) });
+        try {
+          await onSaveAll({ ...data, items: sorted.filter((x) => x.id !== item.id) });
+        } catch (err) {
+          showToast(err.message || 'Could not delete platform.', true);
+        }
       });
       actBtns.append(editBtn, delBtn);
       actTd.appendChild(actBtns);
@@ -343,22 +392,41 @@ export function createDigitalPresenceManager({
     document.getElementById('dp-cancel-btn')?.addEventListener('click', closeComposer);
     document.getElementById('dp-composer-form')?.addEventListener('submit', handleSave);
 
-    document.getElementById('dp-logo-upload-btn')?.addEventListener('click', () => {
-      document.getElementById('dp-logo-file')?.click();
-    });
-    document.getElementById('dp-logo-file')?.addEventListener('change', async (e) => {
-      const file = e.target.files?.[0];
-      e.target.value = '';
-      if (!file) return;
+    const validateBtn = document.getElementById('dp-logo-validate-btn');
+    validateBtn?.addEventListener('click', async () => {
+      const input = document.getElementById('dp-logo-url');
+      const raw = input?.value.trim() || '';
+      if (!raw) {
+        setLogoStatus('Enter an HTTPS logo URL or ./assets/images/platforms/... path first.', 'error');
+        return;
+      }
+      validateBtn.disabled = true;
+      validateBtn.textContent = 'Checking...';
       try {
-        const uploaded = await uploadAdminImage('platforms', file, 'logo');
-        const input = document.getElementById('dp-logo-url');
-        if (input) input.value = uploaded.path;
-        updateLogoPreviewBox(uploaded.path);
-        renderLivePreview();
-        showToast('Platform logo uploaded.');
-      } catch (err) {
-        showToast(err.message || 'Logo upload failed.', true);
+        const probe = await probeImageLoadable(raw, { rootPrefix: '..' });
+        if (probe.ok) {
+          if (input) input.value = probe.normalized;
+          updateLogoPreviewBox(probe.normalized);
+          renderLivePreview();
+          setLogoStatus(
+            probe.width && probe.height
+              ? `Logo verified (${probe.width}×${probe.height}).`
+              : 'Logo reference verified.',
+            'success'
+          );
+          showToast('Platform logo verified.');
+        } else {
+          const img = document.getElementById('dp-logo-preview');
+          if (lastValidLogoSrc && img) {
+            img.src = lastValidLogoSrc;
+            img.hidden = false;
+          }
+          setLogoStatus(`${probe.error} Existing preview preserved.`, 'error');
+          showToast(probe.error || 'Logo validation failed.', true);
+        }
+      } finally {
+        validateBtn.disabled = false;
+        validateBtn.textContent = 'Validate';
       }
     });
 
@@ -387,6 +455,7 @@ export function createDigitalPresenceManager({
     });
 
     document.getElementById('dp-logo-url')?.addEventListener('input', (e) => {
+      setLogoStatus('');
       updateLogoPreviewBox(e.target.value);
       renderLivePreview();
     });
@@ -394,6 +463,8 @@ export function createDigitalPresenceManager({
     document.getElementById('dp-logo-clear-btn')?.addEventListener('click', () => {
       const input = document.getElementById('dp-logo-url');
       if (input) input.value = '';
+      lastValidLogoSrc = '';
+      setLogoStatus('Custom logo removed; built-in icon will be used.');
       updateLogoPreviewBox('');
       renderLivePreview();
     });
@@ -407,10 +478,14 @@ export function createDigitalPresenceManager({
         showToast('Category already exists.', true);
         return;
       }
-      input.value = '';
-      await onSaveAll({ ...data, categories: [...data.categories, cat] });
-      populateCategorySelect(cat);
-      renderTable();
+      try {
+        await onSaveAll({ ...data, categories: [...data.categories, cat] });
+        if (input) input.value = '';
+        populateCategorySelect(cat);
+        renderTable();
+      } catch (err) {
+        showToast(err.message || 'Could not add category.', true);
+      }
     });
   };
 

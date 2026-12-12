@@ -371,3 +371,238 @@ test('Frontend config rejects localhost URLs in production and placeholders', ()
   );
   assert.equal(resolveAdminApiUrl({ adminApiUrl: 'https://adminapi-abc123-uc.a.run.app/' }), 'https://adminapi-abc123-uc.a.run.app');
 });
+
+test('Image upload: server generates safe filenames, prevents accidental overwrites, and fetches SHA on explicit update', async () => {
+  const { app, githubFiles } = createTestServer();
+  const jpegBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01]);
+  const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+
+  await withHttpServer(app, async (baseUrl) => {
+    // 1. Valid profile image upload with server-generated safe filename
+    const uploadRes = await fetch(`${baseUrl}/upload`, {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer valid-admin-token',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        folder: 'profile',
+        prefix: '../../avatar!@#',
+        mimeType: 'image/jpeg',
+        base64: jpegBytes.toString('base64'),
+      }),
+    });
+    assert.equal(uploadRes.status, 200);
+    const body = await uploadRes.json();
+    assert.match(body.path, /^\.\/assets\/images\/profile\/avatar-\d+-[a-f0-9]{8}\.jpg$/);
+    assert.match(body.rawUrl, /^https:\/\/raw\.githubusercontent\.com\/owner\/portfolio\/main\/assets\/images\/profile\/avatar-/);
+    assert.ok(body.commitSha);
+
+    // 2. Uploading an existing filename with overwrite=false MUST fail with 409 (prevents accidental overwrite)
+    const firstFixed = await fetch(`${baseUrl}/upload`, {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer valid-admin-token',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        folder: 'profile',
+        filename: 'portrait-main.png',
+        mimeType: 'image/png',
+        base64: pngBytes.toString('base64'),
+      }),
+    });
+    assert.equal(firstFixed.status, 200);
+
+    const accidentalOverwrite = await fetch(`${baseUrl}/upload`, {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer valid-admin-token',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        folder: 'profile',
+        filename: 'portrait-main.png',
+        mimeType: 'image/png',
+        base64: pngBytes.toString('base64'),
+      }),
+    });
+    assert.equal(accidentalOverwrite.status, 409);
+
+    // 3. Explicit overwrite=true retrieves existing SHA and succeeds
+    const explicitUpdate = await fetch(`${baseUrl}/upload`, {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer valid-admin-token',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        folder: 'profile',
+        filename: 'portrait-main.png',
+        mimeType: 'image/png',
+        overwrite: true,
+        base64: pngBytes.toString('base64'),
+      }),
+    });
+    assert.equal(explicitUpdate.status, 200);
+    assert.equal(githubFiles.has('assets/images/profile/portrait-main.png'), true);
+  });
+});
+
+test('Image upload: rejects unsupported files, MIME spoofing, path traversal, oversized payloads, and unauthorized callers', async () => {
+  const { app } = createTestServer();
+  const jpegBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01]);
+  const oversizedBytes = Buffer.concat([jpegBytes, Buffer.alloc(2.6 * 1024 * 1024, 0x41)]);
+
+  await withHttpServer(app, async (baseUrl) => {
+    // Unauthorized: no token -> 401
+    const noAuth = await fetch(`${baseUrl}/upload`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ folder: 'profile', mimeType: 'image/jpeg', base64: jpegBytes.toString('base64') }),
+    });
+    assert.equal(noAuth.status, 401);
+
+    // Unauthorized: non-admin UID -> 403
+    const nonAdmin = await fetch(`${baseUrl}/upload`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer valid-non-admin-token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ folder: 'profile', mimeType: 'image/jpeg', base64: jpegBytes.toString('base64') }),
+    });
+    assert.equal(nonAdmin.status, 403);
+
+    // Unsupported MIME type (SVG/script) -> 400
+    const badMime = await fetch(`${baseUrl}/upload`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer valid-admin-token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        folder: 'profile',
+        mimeType: 'image/svg+xml',
+        base64: Buffer.from('<svg onload=alert(1)></svg>').toString('base64'),
+      }),
+    });
+    assert.equal(badMime.status, 400);
+
+    // MIME vs actual signature mismatch (JPEG bytes claiming image/png) -> 400
+    const mimeMismatch = await fetch(`${baseUrl}/upload`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer valid-admin-token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        folder: 'profile',
+        mimeType: 'image/png',
+        base64: jpegBytes.toString('base64'),
+      }),
+    });
+    assert.equal(mimeMismatch.status, 400);
+
+    // Path traversal directory & filename -> 400
+    const badFolder = await fetch(`${baseUrl}/upload`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer valid-admin-token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        folder: '../.github/workflows',
+        mimeType: 'image/jpeg',
+        base64: jpegBytes.toString('base64'),
+      }),
+    });
+    assert.equal(badFolder.status, 400);
+
+    const badFilename = await fetch(`${baseUrl}/upload`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer valid-admin-token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        folder: 'profile',
+        filename: '../../index.html',
+        mimeType: 'image/jpeg',
+        base64: jpegBytes.toString('base64'),
+      }),
+    });
+    assert.equal(badFilename.status, 400);
+
+    // Oversized image (> 2.5 MB) -> 413
+    const tooLarge = await fetch(`${baseUrl}/upload`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer valid-admin-token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        folder: 'profile',
+        mimeType: 'image/jpeg',
+        base64: oversizedBytes.toString('base64'),
+      }),
+    });
+    assert.equal(tooLarge.status, 413);
+  });
+});
+
+test('Image upload: handles GitHub API failure safely without leaking secrets and allows clean retry', async () => {
+  let attempt = 0;
+  const flakyFetch = async (url, options = {}) => {
+    const method = (options.method || 'GET').toUpperCase();
+    if (method === 'GET') {
+      return new Response(JSON.stringify({ message: 'Not Found' }), { status: 404 });
+    }
+    attempt += 1;
+    if (attempt === 1) {
+      return new Response(JSON.stringify({ message: 'Bad credentials' }), { status: 403 });
+    }
+    return new Response(
+      JSON.stringify({
+        content: { sha: 'sha-retry-ok' },
+        commit: { sha: 'commit-retry-ok' },
+      }),
+      { status: 201, headers: { 'Content-Type': 'application/json' } }
+    );
+  };
+
+  const githubClient = createGitHubContentClient(
+    () => ({
+      token: 'ghp_super_secret_token_must_never_leak',
+      owner: 'owner',
+      repo: 'portfolio',
+      branch: 'main',
+    }),
+    flakyFetch
+  );
+
+  const app = createAdminApiHandler({
+    verifyIdToken: async () => ({ uid: 'uid-admin-1', email: 'admin@example.com', email_verified: true }),
+    getConfig: () => ({
+      projectId: 'gen-lang-client-0115010363',
+      adminUid: 'uid-admin-1',
+      allowedOrigins: 'https://owner.github.io',
+    }),
+    githubClient,
+  });
+
+  const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+
+  await withHttpServer(app, async (baseUrl) => {
+    const failedRes = await fetch(`${baseUrl}/upload`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer valid-admin-token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        folder: 'profile',
+        prefix: 'avatar',
+        mimeType: 'image/png',
+        base64: pngBytes.toString('base64'),
+      }),
+    });
+    assert.equal(failedRes.status, 502);
+    const failedText = await failedRes.text();
+    assert.equal(failedText.includes('ghp_super_secret_token_must_never_leak'), false);
+
+    // Retry succeeds cleanly
+    const retryRes = await fetch(`${baseUrl}/upload`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer valid-admin-token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        folder: 'profile',
+        prefix: 'avatar',
+        mimeType: 'image/png',
+        base64: pngBytes.toString('base64'),
+      }),
+    });
+    assert.equal(retryRes.status, 200);
+    const retryJson = await retryRes.json();
+    assert.equal(retryJson.commitSha, 'commit-retry-ok');
+  });
+});

@@ -1,11 +1,11 @@
-import { isSafeHttpOrRelativeUrl, resolveAssetUrl } from '../assets/js/dataService.js';
+import { resolveAssetUrl } from '../assets/js/dataService.js';
 import {
   DEFAULT_JOURNAL_CATEGORIES,
   estimateReadingTime,
   formatJournalDate,
   slugifyTitle,
 } from '../assets/js/journalService.js';
-import { uploadAdminImage } from './adminApiClient.js';
+import { probeImageLoadable, validateImageReference } from './imageReferenceHelper.js';
 
 export function createJournalManager({
   getJournalState,
@@ -18,6 +18,7 @@ export function createJournalManager({
 }) {
   let activeFilter = 'all';
   let editingId = null;
+  let lastValidCoverSrc = '';
 
   const els = {
     catList: document.getElementById('journal-categories-list'),
@@ -38,8 +39,9 @@ export function createJournalManager({
     excerpt: document.getElementById('journal-excerpt-input'),
     content: document.getElementById('journal-content-input'),
     coverUrl: document.getElementById('journal-cover-input'),
-    coverFile: document.getElementById('journal-cover-file'),
-    coverUploadBtn: document.getElementById('journal-cover-upload-btn'),
+    coverValidateBtn: document.getElementById('journal-cover-validate-btn'),
+    coverRemoveBtn: document.getElementById('journal-cover-remove-btn'),
+    coverStatus: document.getElementById('journal-cover-status'),
     coverPreview: document.getElementById('journal-cover-preview'),
     tags: document.getElementById('journal-tags-input'),
     featured: document.getElementById('journal-featured-input'),
@@ -91,23 +93,39 @@ export function createJournalManager({
           showToast('Keep at least one journal category.', true);
           return;
         }
-        await onSaveCategories(cats.filter((c) => c !== cat));
-        renderCategories();
+        try {
+          await onSaveCategories(cats.filter((c) => c !== cat));
+          renderCategories();
+        } catch (err) {
+          showToast(err.message || 'Could not remove journal category.', true);
+        }
       });
       chip.append(label, rm);
       els.catList.appendChild(chip);
     }
   }
 
+  function setCoverStatus(message = '', tone = 'info') {
+    if (!els.coverStatus) return;
+    els.coverStatus.hidden = !message;
+    els.coverStatus.textContent = message;
+    els.coverStatus.className = `upload-status-text${tone === 'error' ? ' is-error' : tone === 'success' ? ' is-success' : ''}`;
+  }
+
   function updateCoverPreview() {
     if (!els.coverPreview) return;
     const val = els.coverUrl?.value.trim() || '';
-    const resolved = val ? resolveAssetUrl(val, '..') : '';
-    if (resolved) {
+    if (els.coverRemoveBtn) els.coverRemoveBtn.hidden = !val;
+    const check = validateImageReference(val, { allowEmpty: true });
+    if (check.valid && check.normalized) {
+      const resolved = resolveAssetUrl(check.normalized, '..');
       els.coverPreview.src = resolved;
       els.coverPreview.hidden = false;
-    } else {
+      lastValidCoverSrc = resolved;
+    } else if (!val) {
+      els.coverPreview.removeAttribute('src');
       els.coverPreview.hidden = true;
+      lastValidCoverSrc = '';
     }
   }
 
@@ -126,6 +144,7 @@ export function createJournalManager({
     if (els.featured) els.featured.checked = Boolean(entry?.featured);
 
     populateCategorySelect(entry?.category || getCategories()[0]);
+    setCoverStatus('');
     updateCoverPreview();
 
     if (els.listCard) els.listCard.hidden = true;
@@ -149,10 +168,11 @@ export function createJournalManager({
     const id = editingId || `journal-${Date.now().toString(36)}`;
     const slug = slugifyTitle(els.slug?.value.trim() || title);
     const excerpt = els.excerpt?.value.trim() || content.slice(0, 180);
-    const coverImage = els.coverUrl?.value.trim() || '';
-    if (coverImage && !isSafeHttpOrRelativeUrl(coverImage)) {
-      throw new Error('Cover image path must be a valid relative path or HTTPS URL.');
+    const coverCheck = validateImageReference(els.coverUrl?.value.trim() || '', { allowEmpty: true });
+    if (!coverCheck.valid) {
+      throw new Error(coverCheck.error);
     }
+    const coverImage = coverCheck.normalized;
 
     const tags = (els.tags?.value || '')
       .split(',')
@@ -204,8 +224,13 @@ export function createJournalManager({
       upBtn.addEventListener('click', async () => {
         const prev = filtered[idx - 1];
         if (!prev) return;
-        await onSaveEntry({ ...entry, order: prev.order ?? idx });
-        await onSaveEntry({ ...prev, order: entry.order ?? idx + 1 });
+        const reindexed = filtered.map((item, i) => ({ ...item, order: i + 1 }));
+        try {
+          await onSaveEntry({ ...reindexed[idx], order: idx });
+          await onSaveEntry({ ...reindexed[idx - 1], order: idx + 1 });
+        } catch (err) {
+          showToast(err.message || 'Could not reorder article.', true);
+        }
       });
 
       const downBtn = document.createElement('button');
@@ -216,8 +241,13 @@ export function createJournalManager({
       downBtn.addEventListener('click', async () => {
         const next = filtered[idx + 1];
         if (!next) return;
-        await onSaveEntry({ ...entry, order: next.order ?? idx + 2 });
-        await onSaveEntry({ ...next, order: entry.order ?? idx + 1 });
+        const reindexed = filtered.map((item, i) => ({ ...item, order: i + 1 }));
+        try {
+          await onSaveEntry({ ...reindexed[idx], order: idx + 2 });
+          await onSaveEntry({ ...reindexed[idx + 1], order: idx + 1 });
+        } catch (err) {
+          showToast(err.message || 'Could not reorder article.', true);
+        }
       });
       orderTd.append(upBtn, downBtn);
 
@@ -253,10 +283,14 @@ export function createJournalManager({
       togglePubBtn.className = 'btn btn-secondary btn-sm';
       togglePubBtn.textContent = entry.status === 'published' ? 'Unpublish' : 'Publish';
       togglePubBtn.addEventListener('click', async () => {
-        await onSaveEntry({
-          ...entry,
-          status: entry.status === 'published' ? 'draft' : 'published',
-        });
+        try {
+          await onSaveEntry({
+            ...entry,
+            status: entry.status === 'published' ? 'draft' : 'published',
+          });
+        } catch (err) {
+          showToast(err.message || 'Could not update article status.', true);
+        }
       });
 
       const delBtn = document.createElement('button');
@@ -265,7 +299,12 @@ export function createJournalManager({
       delBtn.textContent = 'Delete';
       delBtn.addEventListener('click', async () => {
         const confirmed = await onConfirm(`Delete "${entry.title}" permanently?`);
-        if (confirmed) await onDeleteEntry(entry.id);
+        if (!confirmed) return;
+        try {
+          await onDeleteEntry(entry.id);
+        } catch (err) {
+          showToast(err.message || 'Could not delete article.', true);
+        }
       });
 
       wrap.append(editBtn, togglePubBtn, delBtn);
@@ -293,9 +332,13 @@ export function createJournalManager({
         showToast('Category already exists.', true);
         return;
       }
-      await onSaveCategories([...cats, val]);
-      if (els.newCatInput) els.newCatInput.value = '';
-      renderCategories();
+      try {
+        await onSaveCategories([...cats, val]);
+        if (els.newCatInput) els.newCatInput.value = '';
+        renderCategories();
+      } catch (err) {
+        showToast(err.message || 'Could not add journal category.', true);
+      }
     });
 
     els.addBtn?.addEventListener('click', () => openComposer(null));
@@ -305,22 +348,55 @@ export function createJournalManager({
         els.slug.value = slugifyTitle(els.title.value);
       }
     });
-    els.coverUrl?.addEventListener('input', updateCoverPreview);
+    els.coverUrl?.addEventListener('input', () => {
+      setCoverStatus('');
+      updateCoverPreview();
+    });
 
-    els.coverUploadBtn?.addEventListener('click', () => els.coverFile?.click());
-    els.coverFile?.addEventListener('change', async () => {
-      const file = els.coverFile.files?.[0];
-      if (!file) return;
-      try {
-        const res = await uploadAdminImage('journal', file, 'journal');
-        if (els.coverUrl) els.coverUrl.value = res.path;
-        updateCoverPreview();
-        showToast('Journal cover uploaded.');
-      } catch (err) {
-        showToast(err.message || 'Image upload failed.', true);
-      } finally {
-        els.coverFile.value = '';
+    els.coverValidateBtn?.addEventListener('click', async () => {
+      const raw = els.coverUrl?.value.trim() || '';
+      if (!raw) {
+        setCoverStatus('Enter an HTTPS URL or ./assets/images/journal/... path first.', 'error');
+        return;
       }
+      els.coverValidateBtn.disabled = true;
+      els.coverValidateBtn.textContent = 'Checking...';
+      try {
+        const probe = await probeImageLoadable(raw, { rootPrefix: '..' });
+        if (probe.ok) {
+          if (els.coverUrl) els.coverUrl.value = probe.normalized;
+          if (els.coverPreview) {
+            els.coverPreview.src = probe.resolvedSrc;
+            els.coverPreview.hidden = false;
+          }
+          lastValidCoverSrc = probe.resolvedSrc;
+          if (els.coverRemoveBtn) els.coverRemoveBtn.hidden = false;
+          setCoverStatus(
+            probe.width && probe.height
+              ? `Cover image verified (${probe.width}×${probe.height}).`
+              : 'Cover image verified.',
+            'success'
+          );
+          showToast('Journal cover image verified.');
+        } else {
+          if (lastValidCoverSrc && els.coverPreview) {
+            els.coverPreview.src = lastValidCoverSrc;
+            els.coverPreview.hidden = false;
+          }
+          setCoverStatus(`${probe.error} Existing preview preserved.`, 'error');
+          showToast(probe.error || 'Cover image validation failed.', true);
+        }
+      } finally {
+        els.coverValidateBtn.disabled = false;
+        els.coverValidateBtn.textContent = 'Validate & Preview';
+      }
+    });
+
+    els.coverRemoveBtn?.addEventListener('click', () => {
+      if (els.coverUrl) els.coverUrl.value = '';
+      lastValidCoverSrc = '';
+      setCoverStatus('Cover image removed.');
+      updateCoverPreview();
     });
 
     els.previewBtn?.addEventListener('click', () => {

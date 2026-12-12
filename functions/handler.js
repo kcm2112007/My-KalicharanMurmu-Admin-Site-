@@ -6,9 +6,25 @@ import {
 } from './githubClient.js';
 
 const MAX_UPLOAD_BYTES = 2.5 * 1024 * 1024;
-const ALLOWED_UPLOAD_FOLDERS = new Set(['uploads', 'memories', 'platforms', 'journal']);
+const ALLOWED_UPLOAD_FOLDERS = new Set(['uploads', 'profile', 'memories', 'platforms', 'journal']);
 const SAFE_UPLOAD_FILENAME_REGEX =
   /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,80}\.(jpg|jpeg|png|webp)$/i;
+const ALLOWED_MIME_TO_EXT = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+};
+
+function generateSafeUploadFilename(prefix, ext) {
+  const safePrefix =
+    String(prefix || 'img')
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]/g, '')
+      .replace(/^[^a-z0-9]+/, '')
+      .slice(0, 24) || 'img';
+  const rand = crypto.randomBytes(4).toString('hex');
+  return `${safePrefix}-${Date.now()}-${rand}.${ext}`;
+}
 
 const WORKSPACE_FILE_KEY_MAP = {
   'profile.json': 'profile',
@@ -166,7 +182,7 @@ export function createAdminApiHandler({
 
   // Firebase Cloud Functions v2 pre-parses JSON onto req.body before forwarding to Express;
   // skip express.json() if req.rawBody & req.body are already populated so the stream never hangs.
-  const jsonParser = express.json({ limit: '4mb' });
+  const jsonParser = express.json({ limit: '5mb' });
   app.use((req, res, next) => {
     if (req.rawBody !== undefined && req.body !== undefined) {
       next();
@@ -488,81 +504,133 @@ export function createAdminApiHandler({
     });
   });
 
-  // Protected image upload endpoint: validates image bytes and commits directly to GitHub assets/images/
-  app.post(routePaths('/upload', '/api/admin/upload'), requireVerifiedAdmin, async (req, res) => {
-    const folder = String(req.body?.folder || 'uploads').trim();
-    const filename = String(req.body?.filename || '').trim();
-    const rawBase64 = String(req.body?.base64 || '');
+  // Protected image upload endpoint: validates MIME + magic bytes, prevents accidental overwrites, commits to GitHub
+  app.post(routePaths('/upload', '/api/admin/upload'), requireVerifiedAdmin, async (req, res, next) => {
+    try {
+      const folder = String(req.body?.folder || 'uploads').trim();
+      const requestedFilename = String(req.body?.filename || '').trim();
+      const prefix = String(req.body?.prefix || 'img').trim();
+      const mimeType = String(req.body?.mimeType || '').trim().toLowerCase();
+      const allowOverwrite = req.body?.overwrite === true;
+      const rawBase64 = String(req.body?.base64 || '');
 
-    if (!ALLOWED_UPLOAD_FOLDERS.has(folder)) {
-      res.status(400).json({ error: 'Invalid upload folder.' });
-      return;
+      if (!ALLOWED_UPLOAD_FOLDERS.has(folder)) {
+        res.status(400).json({ error: 'Invalid upload directory. Only approved image folders are allowed.' });
+        return;
+      }
+
+      if (mimeType && !ALLOWED_MIME_TO_EXT[mimeType]) {
+        res.status(400).json({ error: 'Unsupported image MIME type. Use JPG, PNG, or WebP.' });
+        return;
+      }
+
+      if (requestedFilename && !SAFE_UPLOAD_FILENAME_REGEX.test(requestedFilename)) {
+        res.status(400).json({
+          error: 'Invalid image filename. Use alphanumeric characters with .jpg, .png, or .webp.',
+        });
+        return;
+      }
+
+      const cleanBase64 = rawBase64.replace(/^data:image\/[a-zA-Z+]+;base64,/, '').replace(/\s+/g, '');
+      if (!cleanBase64) {
+        res.status(400).json({ error: 'Missing image payload.' });
+        return;
+      }
+
+      const buffer = Buffer.from(cleanBase64, 'base64');
+      if (buffer.length === 0) {
+        res.status(400).json({ error: 'Image file is empty.' });
+        return;
+      }
+      if (buffer.length > MAX_UPLOAD_BYTES) {
+        res.status(413).json({ error: 'Image exceeds the 2.5 MB maximum upload size limit.' });
+        return;
+      }
+
+      const detected = detectRasterMagicBytes(buffer);
+      if (!detected) {
+        res.status(400).json({ error: 'File contents do not match a valid JPG, PNG, or WebP image signature.' });
+        return;
+      }
+
+      if (mimeType && ALLOWED_MIME_TO_EXT[mimeType] !== detected) {
+        res.status(400).json({ error: 'Declared image MIME type does not match actual file signature.' });
+        return;
+      }
+
+      let finalFilename = requestedFilename;
+      if (finalFilename) {
+        const ext = finalFilename.split('.').pop()?.toLowerCase();
+        const extNormalized = ext === 'jpeg' ? 'jpg' : ext;
+        if (detected !== extNormalized) {
+          res.status(400).json({ error: 'File extension does not match actual JPG, PNG, or WebP file signature.' });
+          return;
+        }
+      } else {
+        finalFilename = generateSafeUploadFilename(prefix, detected);
+      }
+
+      const repoPath = `assets/images/${folder}/${finalFilename}`;
+      if (!isAllowedRepoContentPath(repoPath)) {
+        res.status(400).json({ error: 'Disallowed image upload path.' });
+        return;
+      }
+
+      const commitRes = await githubClient.putFileBase64(
+        repoPath,
+        buffer.toString('base64'),
+        `chore(media): upload ${repoPath} via admin console`,
+        { allowOverwrite }
+      );
+
+      await recordAudit('media_upload', 'allowed', `Uploaded ${repoPath} to GitHub`, req.adminUser.uid);
+
+      res.json({
+        ok: true,
+        path: `./${repoPath}`,
+        rawUrl: commitRes.rawUrl || '',
+        filename: finalFilename,
+        bytes: buffer.length,
+        sha: commitRes.sha || null,
+        commitSha: commitRes.commitSha || null,
+      });
+    } catch (err) {
+      next(err);
     }
-    if (!SAFE_UPLOAD_FILENAME_REGEX.test(filename)) {
-      res.status(400).json({ error: 'Invalid image filename. Use alphanumeric characters with .jpg, .png, or .webp.' });
-      return;
-    }
-
-    const cleanBase64 = rawBase64.replace(/^data:image\/[a-zA-Z+]+;base64,/, '').replace(/\s+/g, '');
-    if (!cleanBase64) {
-      res.status(400).json({ error: 'Missing image payload.' });
-      return;
-    }
-
-    const buffer = Buffer.from(cleanBase64, 'base64');
-    if (buffer.length === 0 || buffer.length > MAX_UPLOAD_BYTES) {
-      res.status(400).json({ error: 'Image must be non-empty and under 2.5 MB.' });
-      return;
-    }
-
-    const detected = detectRasterMagicBytes(buffer);
-    const ext = filename.split('.').pop()?.toLowerCase();
-    const extNormalized = ext === 'jpeg' ? 'jpg' : ext;
-    if (!detected || detected !== extNormalized) {
-      res.status(400).json({ error: 'File contents do not match a valid JPG, PNG, or WebP image.' });
-      return;
-    }
-
-    const repoPath = `assets/images/${folder}/${filename}`;
-    const commitRes = await githubClient.putFileBase64(
-      repoPath,
-      buffer.toString('base64'),
-      `chore(media): upload ${repoPath} via admin console`
-    );
-
-    await recordAudit('media_upload', 'allowed', `Uploaded ${repoPath} to GitHub`, req.adminUser.uid);
-
-    res.json({
-      ok: true,
-      path: `./${repoPath}`,
-      commitSha: commitRes.commitSha,
-    });
   });
 
   // Protected safe asset deletion endpoint
-  app.delete(routePaths('/asset', '/api/admin/asset'), requireVerifiedAdmin, async (req, res) => {
-    const rawPath = String(req.body?.path || req.query?.path || '').trim().replace(/^\.\//, '');
-    if (!isAllowedRepoContentPath(rawPath) || rawPath.startsWith('data/')) {
-      res.status(400).json({ error: 'Disallowed asset deletion path.' });
-      return;
+  app.delete(routePaths('/asset', '/api/admin/asset'), requireVerifiedAdmin, async (req, res, next) => {
+    try {
+      const rawPath = String(req.body?.path || req.query?.path || '').trim().replace(/^\.\//, '');
+      if (!isAllowedRepoContentPath(rawPath) || rawPath.startsWith('data/')) {
+        res.status(400).json({ error: 'Disallowed asset deletion path.' });
+        return;
+      }
+
+      const commitRes = await githubClient.deleteFile(
+        rawPath,
+        `chore(media): remove ${rawPath} via admin console`
+      );
+
+      await recordAudit('media_delete', 'allowed', `Deleted ${rawPath} from GitHub`, req.adminUser.uid);
+
+      res.json({
+        ok: true,
+        path: rawPath,
+        commitSha: commitRes.commitSha,
+      });
+    } catch (err) {
+      next(err);
     }
-
-    const commitRes = await githubClient.deleteFile(
-      rawPath,
-      `chore(media): remove ${rawPath} via admin console`
-    );
-
-    await recordAudit('media_delete', 'allowed', `Deleted ${rawPath} from GitHub`, req.adminUser.uid);
-
-    res.json({
-      ok: true,
-      path: rawPath,
-      commitSha: commitRes.commitSha,
-    });
   });
 
   // Consistent JSON error handler
   app.use((err, _req, res, _next) => {
+    if (err?.type === 'entity.too.large' || err?.status === 413) {
+      res.status(413).json({ error: 'Image upload payload exceeds the maximum allowed size (2.5 MB).' });
+      return;
+    }
     const status = Number(err?.status) >= 400 && Number(err?.status) < 600 ? Number(err.status) : 500;
     const message = status >= 500 && !err?.status ? 'Internal backend error.' : err?.message || 'Request failed.';
     res.status(status).json({ error: message });

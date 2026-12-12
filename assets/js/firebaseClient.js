@@ -458,31 +458,28 @@ export async function loadAdminFirestoreWorkspace(rootPrefix = '.') {
   if (Array.isArray(siteDocs.experience?.items)) out.experience = siteDocs.experience.items;
   if (siteDocs.digitalPresence) out.digitalPresence = siteDocs.digitalPresence;
 
-  if (!projectsSnap.empty) {
-    out.projects = projectsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
-  }
+  out.projects = projectsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
 
-  if (!memoriesSnap.empty || Array.isArray(siteDocs.memoriesMeta?.categories)) {
-    out.memories = {
-      ...(Array.isArray(siteDocs.memoriesMeta?.categories)
-        ? { categories: siteDocs.memoriesMeta.categories }
-        : {}),
-      ...(memoriesSnap.empty
-        ? {}
-        : { items: memoriesSnap.docs.map((d) => ({ id: d.id, ...d.data() })) }),
-    };
-  }
+  out.memories = {
+    ...(Array.isArray(siteDocs.memoriesMeta?.categories)
+      ? { categories: siteDocs.memoriesMeta.categories }
+      : {}),
+    items: memoriesSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+  };
 
-  if (!journalSnap.empty || Array.isArray(siteDocs.journalMeta?.categories)) {
-    out.journal = {
-      ...(Array.isArray(siteDocs.journalMeta?.categories)
-        ? { categories: siteDocs.journalMeta.categories }
-        : {}),
-      ...(journalSnap.empty
-        ? {}
-        : { items: journalSnap.docs.map((d) => ({ id: d.id, ...d.data() })) }),
-    };
-  }
+  out.journal = {
+    ...(Array.isArray(siteDocs.journalMeta?.categories)
+      ? { categories: siteDocs.journalMeta.categories }
+      : {}),
+    items: journalSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+  };
+
+  out._loadedCollections = {
+    site_public: true,
+    projects: true,
+    memories: true,
+    journal: true,
+  };
 
   return out;
 }

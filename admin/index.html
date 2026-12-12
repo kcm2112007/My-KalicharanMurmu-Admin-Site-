@@ -7,7 +7,7 @@
     <meta name="referrer" content="strict-origin-when-cross-origin" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' https://www.gstatic.com; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://firestore.googleapis.com https://*.googleapis.com wss://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebaseapp.com https://www.gstatic.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://*.cloudfunctions.net https://*.a.run.app; object-src 'none'; base-uri 'self'; form-action 'self';"
+      content="default-src 'self'; script-src 'self' https://www.gstatic.com; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://firestore.googleapis.com https://*.googleapis.com wss://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebaseapp.com https://www.gstatic.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; object-src 'none'; base-uri 'self'; form-action 'self';"
     />
     <title>Admin Access — Personal Control System</title>
     <link rel="icon" type="image/svg+xml" href="../favicon.svg" />
@@ -37,7 +37,7 @@
 
         <div id="auth-loading-panel" class="auth-form-stack">
           <p id="auth-loading-note" class="auth-copy">
-            Verifying Firebase authentication &amp; backend authorization...
+            Verifying Firebase authentication &amp; Firestore administrator authorization...
           </p>
         </div>
 
@@ -282,7 +282,7 @@
               <div class="card-header-row">
                 <div>
                   <h2 class="card-title">Personal Control System</h2>
-                  <p class="field-hint" id="last-refreshed-label">Live Firestore &amp; static fallback synchronized.</p>
+                  <p class="field-hint" id="last-refreshed-label">Live Firebase Firestore database synchronized.</p>
                 </div>
                 <button type="button" id="overview-refresh-btn" class="btn btn-secondary btn-sm">Sync Now</button>
               </div>
@@ -345,14 +345,30 @@
                 </div>
 
                 <div class="photo-upload-row">
-                  <img id="profile-photo-preview" src="../assets/images/cyber-portrait.jpg" alt="Profile preview" class="avatar-preview" />
+                  <img id="profile-photo-preview" src="../assets/images/cyber-portrait.jpg" alt="Profile preview" class="avatar-preview" referrerpolicy="no-referrer" />
                   <div class="photo-upload-controls">
-                    <label for="profile-photo-url" class="form-label">Profile Photograph Path / URL</label>
+                    <label for="profile-photo-url" class="form-label">Profile Photograph (HTTPS URL or GitHub Repo Path)</label>
                     <div class="inline-form">
-                      <input type="text" id="profile-photo-url" name="photo" class="form-input" placeholder="./assets/images/cyber-portrait.jpg" />
-                      <button type="button" id="profile-photo-upload-btn" class="btn btn-secondary btn-sm">Upload Photo</button>
+                      <input type="text" id="profile-photo-url" name="photo" class="form-input" placeholder="https://... or ./assets/images/cyber-portrait.jpg" />
+                      <button type="button" id="profile-photo-validate-btn" class="btn btn-secondary btn-sm">Validate &amp; Preview</button>
+                      <button type="button" id="profile-photo-remove-btn" class="btn btn-ghost btn-sm">Remove Image</button>
+                      <button type="button" id="profile-photo-local-preview-btn" class="btn btn-ghost btn-sm">Local Preview Only</button>
                     </div>
                     <input type="file" id="profile-photo-file" accept="image/jpeg,image/png,image/webp" hidden />
+                    <p id="profile-upload-status" class="upload-status-text" role="status" aria-live="polite" hidden></p>
+                    <details class="guide-disclosure">
+                      <summary>How to host images in GitHub (Android-friendly guide)</summary>
+                      <ol class="guide-steps">
+                        <li>Open your portfolio GitHub repository in Chrome or the GitHub app on Android.</li>
+                        <li>Navigate to <code>assets/images/</code> (or <code>assets/images/memories/</code>, <code>assets/images/journal/</code>, <code>assets/images/platforms/</code>).</li>
+                        <li>Tap <strong>Add file &rarr; Upload files</strong>, pick your image from Android gallery, and commit it.</li>
+                        <li>Wait ~1 minute for GitHub Pages to publish, then enter <code>./assets/images/your-file.jpg</code> (or paste any direct <code>https://</code> image URL) above.</li>
+                        <li>Tap <strong>Validate &amp; Preview</strong>, then <strong>Save Profile</strong>.</li>
+                      </ol>
+                      <p class="field-hint">
+                        Note: <strong>Local Preview Only</strong> previews a file temporarily in your browser without uploading or saving it.
+                      </p>
+                    </details>
                   </div>
                 </div>
 
@@ -548,17 +564,17 @@
 
               <div class="subsection">
                 <div class="card-header-row">
-                  <h3 class="subsection-title">Photographs (JPEG, PNG, WebP)</h3>
+                  <div>
+                    <h3 class="subsection-title">Photographs (HTTPS URLs or GitHub Repo Paths)</h3>
+                    <p class="field-hint">Upload photos to <code>assets/images/memories/</code> in GitHub or paste a direct <code>https://</code> image URL, then tap Validate.</p>
+                  </div>
                   <div class="table-actions">
-                    <button type="button" id="mem-add-photos-btn" class="btn btn-primary btn-sm">Upload Photos</button>
-                    <button type="button" id="mem-add-path-btn" class="btn btn-secondary btn-sm">Add Existing Path</button>
+                    <button type="button" id="mem-add-path-btn" class="btn btn-primary btn-sm">Add Image URL / Path</button>
                   </div>
                 </div>
-                <input type="file" id="mem-images-file" accept="image/jpeg,image/png,image/webp" multiple hidden />
-                <input type="file" id="mem-replace-file" accept="image/jpeg,image/png,image/webp" hidden />
 
                 <div id="mem-images-preview-grid" class="mem-images-grid"></div>
-                <p id="mem-images-empty" class="empty-note">Upload photos or add existing paths to attach them.</p>
+                <p id="mem-images-empty" class="empty-note">Tap "Add Image URL / Path" to attach an HTTPS image URL or ./assets/images/memories/... path.</p>
               </div>
 
               <div class="form-grid-2">
@@ -680,13 +696,15 @@
               </div>
 
               <div class="form-row">
-                <label for="journal-cover-input" class="form-label">Cover Image Path / URL</label>
+                <label for="journal-cover-input" class="form-label">Cover Image (HTTPS URL or GitHub Repo Path)</label>
                 <div class="inline-form">
-                  <input type="text" id="journal-cover-input" class="form-input" placeholder="./assets/images/journal/cyber-journal.jpg" />
-                  <button type="button" id="journal-cover-upload-btn" class="btn btn-secondary btn-sm">Upload Cover</button>
+                  <input type="text" id="journal-cover-input" class="form-input" placeholder="https://... or ./assets/images/journal/cover.jpg" />
+                  <button type="button" id="journal-cover-validate-btn" class="btn btn-secondary btn-sm">Validate &amp; Preview</button>
+                  <button type="button" id="journal-cover-remove-btn" class="btn btn-ghost btn-sm" hidden>Remove</button>
                 </div>
-                <input type="file" id="journal-cover-file" accept="image/jpeg,image/png,image/webp" hidden />
-                <img id="journal-cover-preview" alt="Journal cover preview" class="dp-logo-thumb" hidden />
+                <p class="field-hint">Use an <code>https://</code> image URL or a file uploaded to <code>assets/images/journal/</code> in your repository.</p>
+                <p id="journal-cover-status" class="upload-status-text" role="status" aria-live="polite" hidden></p>
+                <img id="journal-cover-preview" alt="Journal cover preview" class="dp-logo-thumb" referrerpolicy="no-referrer" hidden />
               </div>
 
               <div class="form-row">
@@ -784,17 +802,18 @@
                     <select id="dp-icon" class="form-input"></select>
                   </div>
                   <div class="form-row">
-                    <label for="dp-logo-url" class="form-label">Custom Logo Path / Upload</label>
+                    <label for="dp-logo-url" class="form-label">Custom Logo (HTTPS URL or Repo Path)</label>
                     <div class="inline-form">
-                      <input type="text" id="dp-logo-url" class="form-input" placeholder="./assets/images/platforms/logo.png" />
-                      <button type="button" id="dp-logo-upload-btn" class="btn btn-secondary btn-sm">Upload Logo</button>
-                      <button type="button" id="dp-logo-clear-btn" class="btn btn-ghost btn-sm" hidden>Clear</button>
+                      <input type="text" id="dp-logo-url" class="form-input" placeholder="https://... or ./assets/images/platforms/logo.png" />
+                      <button type="button" id="dp-logo-validate-btn" class="btn btn-secondary btn-sm">Validate</button>
+                      <button type="button" id="dp-logo-clear-btn" class="btn btn-ghost btn-sm" hidden>Remove</button>
                     </div>
-                    <input type="file" id="dp-logo-file" accept="image/jpeg,image/png,image/webp" hidden />
+                    <p class="field-hint">Optional. Leave blank to use the built-in icon, or reference <code>assets/images/platforms/</code>.</p>
+                    <p id="dp-logo-status" class="upload-status-text" role="status" aria-live="polite" hidden></p>
                   </div>
                 </div>
 
-                <img id="dp-logo-preview" alt="Custom platform logo preview" class="dp-logo-thumb" hidden />
+                <img id="dp-logo-preview" alt="Custom platform logo preview" class="dp-logo-thumb" referrerpolicy="no-referrer" hidden />
 
                 <div class="form-row">
                   <label for="dp-description" class="form-label">Description</label>
@@ -925,70 +944,160 @@
             </div>
           </section>
 
-          <!-- 10. Website Settings Panel -->
+          <!-- 10. Website Settings & Backup Panel -->
           <section class="panel" id="panel-settings" data-panel="settings" hidden>
-            <form id="settings-form" class="panel-card form-stack">
-              <div class="card-header-row">
-                <div>
-                  <h2 class="card-title">Website Settings</h2>
-                  <p class="field-hint">Configure public theme, SEO metadata, section visibility, and static exports.</p>
-                </div>
-                <div class="table-actions">
-                  <button type="button" id="export-public-json-btn" class="btn btn-secondary btn-sm">Download Public JSON</button>
-                  <button type="submit" class="btn btn-primary btn-sm">Save Settings</button>
-                </div>
-              </div>
+            <div class="subtab-bar" role="tablist" aria-label="Website settings sub-sections">
+              <button type="button" class="subtab-btn is-active" data-settings-subtab="general" role="tab" aria-selected="true">
+                General Settings
+              </button>
+              <button type="button" class="subtab-btn" data-settings-subtab="backup" role="tab" aria-selected="false">
+                Backup &amp; Export
+              </button>
+            </div>
 
-              <div class="form-grid-2">
-                <div class="form-row">
-                  <label for="set-title" class="form-label">Website Title</label>
-                  <input type="text" id="set-title" name="siteTitle" class="form-input" required />
+            <div id="settings-subpanel-general">
+              <form id="settings-form" class="panel-card form-stack">
+                <div class="card-header-row">
+                  <div>
+                    <h2 class="card-title">Website Settings</h2>
+                    <p class="field-hint">Configure public theme, SEO metadata, and section visibility stored in Firestore.</p>
+                  </div>
+                  <div class="table-actions">
+                    <button type="button" id="open-backup-subtab-btn" class="btn btn-secondary btn-sm">Backup &amp; Export</button>
+                    <button type="submit" class="btn btn-primary btn-sm">Save Settings</button>
+                  </div>
                 </div>
-                <div class="form-row">
-                  <label for="set-theme" class="form-label">Default Public Theme</label>
-                  <select id="set-theme" name="defaultTheme" class="form-input">
-                    <option value="dark">Cyberpunk Dark (Default)</option>
-                    <option value="light">Clean Daylight</option>
-                  </select>
-                </div>
-              </div>
 
-              <div class="form-row">
-                <label for="set-desc" class="form-label">SEO Meta Description</label>
-                <textarea id="set-desc" name="seoDescription" rows="3" class="form-textarea"></textarea>
-              </div>
-
-              <div class="form-grid-2">
-                <div class="form-row">
-                  <label for="set-favicon" class="form-label">Favicon Path / URL</label>
-                  <input type="text" id="set-favicon" name="favicon" class="form-input" />
-                </div>
-                <div class="form-row">
-                  <label for="set-footer" class="form-label">Footer Note</label>
-                  <input type="text" id="set-footer" name="footerText" class="form-input" />
-                </div>
-              </div>
-
-              <div class="subsection">
-                <h3 class="subsection-title">Public Section Visibility</h3>
                 <div class="form-grid-2">
-                  <label class="checkbox-row"><input type="checkbox" name="vis_about" /> About</label>
-                  <label class="checkbox-row"><input type="checkbox" name="vis_education" /> Education</label>
-                  <label class="checkbox-row"><input type="checkbox" name="vis_projects" /> Projects</label>
-                  <label class="checkbox-row"><input type="checkbox" name="vis_memories" /> Memories</label>
-                  <label class="checkbox-row"><input type="checkbox" name="vis_journal" /> Journal</label>
-                  <label class="checkbox-row"><input type="checkbox" name="vis_digitalPresence" /> Digital Presence</label>
-                  <label class="checkbox-row"><input type="checkbox" name="vis_skills" /> Technical Index</label>
-                  <label class="checkbox-row"><input type="checkbox" name="vis_achievements" /> Achievements</label>
-                  <label class="checkbox-row"><input type="checkbox" name="vis_experience" /> Experience</label>
-                  <label class="checkbox-row"><input type="checkbox" name="vis_contact" /> Contact</label>
+                  <div class="form-row">
+                    <label for="set-title" class="form-label">Website Title</label>
+                    <input type="text" id="set-title" name="siteTitle" class="form-input" required />
+                  </div>
+                  <div class="form-row">
+                    <label for="set-theme" class="form-label">Default Public Theme</label>
+                    <select id="set-theme" name="defaultTheme" class="form-input">
+                      <option value="dark">Cyberpunk Dark (Default)</option>
+                      <option value="light">Clean Daylight</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="form-row">
+                  <label for="set-desc" class="form-label">SEO Meta Description</label>
+                  <textarea id="set-desc" name="seoDescription" rows="3" class="form-textarea"></textarea>
+                </div>
+
+                <div class="form-grid-2">
+                  <div class="form-row">
+                    <label for="set-favicon" class="form-label">Favicon Path / URL</label>
+                    <input type="text" id="set-favicon" name="favicon" class="form-input" />
+                  </div>
+                  <div class="form-row">
+                    <label for="set-footer" class="form-label">Footer Note</label>
+                    <input type="text" id="set-footer" name="footerText" class="form-input" />
+                  </div>
+                </div>
+
+                <div class="subsection">
+                  <h3 class="subsection-title">Public Section Visibility</h3>
+                  <div class="form-grid-2">
+                    <label class="checkbox-row"><input type="checkbox" name="vis_about" /> About</label>
+                    <label class="checkbox-row"><input type="checkbox" name="vis_education" /> Education</label>
+                    <label class="checkbox-row"><input type="checkbox" name="vis_projects" /> Projects</label>
+                    <label class="checkbox-row"><input type="checkbox" name="vis_memories" /> Memories</label>
+                    <label class="checkbox-row"><input type="checkbox" name="vis_journal" /> Journal</label>
+                    <label class="checkbox-row"><input type="checkbox" name="vis_digitalPresence" /> Digital Presence</label>
+                    <label class="checkbox-row"><input type="checkbox" name="vis_skills" /> Technical Index</label>
+                    <label class="checkbox-row"><input type="checkbox" name="vis_achievements" /> Achievements</label>
+                    <label class="checkbox-row"><input type="checkbox" name="vis_experience" /> Experience</label>
+                    <label class="checkbox-row"><input type="checkbox" name="vis_contact" /> Contact</label>
+                  </div>
+                </div>
+
+                <div class="form-footer-actions">
+                  <button type="submit" class="btn btn-primary">Save Settings</button>
+                </div>
+              </form>
+            </div>
+
+            <div id="settings-subpanel-backup" class="form-stack" hidden>
+              <div class="panel-card form-stack">
+                <div class="card-header-row">
+                  <div>
+                    <h2 class="card-title">Complete Public Portfolio Backup (.zip)</h2>
+                    <p class="field-hint">
+                      Export validated, published-only Firestore content matching your GitHub <code>data/</code> folder structure. Downloads do not auto-sync to GitHub.
+                    </p>
+                  </div>
+                  <div class="table-actions">
+                    <button type="button" id="refresh-backup-summary-btn" class="btn btn-secondary btn-sm">Re-Validate</button>
+                    <button type="button" id="download-complete-zip-btn" class="btn btn-primary btn-sm">Download Complete Public Backup</button>
+                  </div>
+                </div>
+
+                <div class="overview-ledger">
+                  <div class="ledger-row">
+                    <span class="ledger-label">Export Validation</span>
+                    <span class="ledger-value" id="backup-stat-valid">Checking...</span>
+                  </div>
+                  <div class="ledger-row">
+                    <span class="ledger-label">Published Records</span>
+                    <span class="ledger-value" id="backup-stat-published">0</span>
+                  </div>
+                  <div class="ledger-row">
+                    <span class="ledger-label">Drafts / Hidden Excluded</span>
+                    <span class="ledger-value" id="backup-stat-excluded">0</span>
+                  </div>
+                  <div class="ledger-row">
+                    <span class="ledger-label">Schema / Files in ZIP</span>
+                    <span class="ledger-value" id="backup-stat-schema">v1.0.0 · 10 JSON + manifest</span>
+                  </div>
+                </div>
+
+                <div id="backup-validation-messages" class="backup-alert" role="status" aria-live="polite" hidden></div>
+
+                <p class="field-hint">
+                  <strong>Security guarantee:</strong> Private Firestore collections (<code>admins</code>, <code>admin_private</code>, <code>admin_audit</code>), drafts, unpublished posts, UIDs, tokens, API keys, and passwords are <strong>strictly excluded</strong> and never exported.
+                </p>
+              </div>
+
+              <div class="panel-card form-stack">
+                <div class="card-header-row">
+                  <div>
+                    <h2 class="card-title">Individual Public JSON Exports</h2>
+                    <p class="field-hint">Download any single public JSON file for manual upload to your repository's <code>data/</code> directory.</p>
+                  </div>
+                </div>
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>Section</th>
+                        <th>Repository Path</th>
+                        <th>Published Records</th>
+                        <th>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody id="backup-files-tbody"></tbody>
+                  </table>
                 </div>
               </div>
 
-              <div class="form-footer-actions">
-                <button type="submit" class="btn btn-primary">Save Settings</button>
+              <div class="panel-card form-stack">
+                <h2 class="card-title">Manual GitHub Backup Guide (Android-Friendly)</h2>
+                <p class="field-hint">
+                  Firebase Firestore is your live database. Back up your exported public JSON files to GitHub manually whenever you want version history or an offline fallback snapshot. No GitHub token is required.
+                </p>
+                <ol class="guide-steps">
+                  <li>Tap <strong>Download Complete Public Backup</strong> (for a full <code>.zip</code> archive with <code>data/*.json</code> and <code>backup-manifest.json</code>) or download an individual JSON file above.</li>
+                  <li>If you downloaded the <code>.zip</code> archive on Android, open your <strong>Files</strong> app and extract the archive.</li>
+                  <li>Open your portfolio repository on <strong>github.com</strong> in your browser.</li>
+                  <li>Navigate into the <code>data/</code> directory.</li>
+                  <li>Tap <strong>Add file &rarr; Upload files</strong> and select the exported JSON files (for example <code>profile.json</code>, <code>projects.json</code>, <code>memories.json</code>, <code>journal.json</code>, <code>digitalPresence.json</code>, <code>settings.json</code>).</li>
+                  <li>Enter a commit message (e.g., <code>chore: manual public portfolio backup</code>) and tap <strong>Commit changes</strong>.</li>
+                </ol>
               </div>
-            </form>
+            </div>
           </section>
 
           <!-- 11. Security & Sessions Panel -->
@@ -996,8 +1105,8 @@
             <div class="panel-card form-stack">
               <div class="card-header-row">
                 <div>
-                  <h2 class="card-title">Security Posture &amp; Cloud Sync</h2>
-                  <p class="field-hint">Firebase Email/Password authentication, Cloud Functions ID token verification, server-side allowlist, and GitHub content sync status.</p>
+                  <h2 class="card-title">Security Posture &amp; Firestore Storage</h2>
+                  <p class="field-hint">Firebase Email/Password authentication, UID-enforced Firestore Security Rules, and Spark-plan primary CMS storage.</p>
                 </div>
                 <button type="button" id="refresh-security-btn" class="btn btn-secondary btn-sm">Refresh Security Log</button>
               </div>
@@ -1005,10 +1114,10 @@
               <div class="overview-ledger">
                 <div class="ledger-row">
                   <span class="ledger-label">Auth Stack</span>
-                  <span class="ledger-value" id="sec-auth-method">Firebase Email/Password + Cloud Functions</span>
+                  <span class="ledger-value" id="sec-auth-method">Firebase Email/Password + Firestore Rules</span>
                 </div>
                 <div class="ledger-row">
-                  <span class="ledger-label">Admin Allowlist Mode</span>
+                  <span class="ledger-label">Admin Authorization</span>
                   <span class="ledger-value" id="sec-allowlist-source">—</span>
                 </div>
                 <div class="ledger-row">
@@ -1020,12 +1129,12 @@
                   <span class="ledger-value" id="sec-admin-uid">—</span>
                 </div>
                 <div class="ledger-row">
-                  <span class="ledger-label">GitHub Repository Sync</span>
-                  <span class="ledger-value" id="sec-github-repo">—</span>
+                  <span class="ledger-label">Primary Content Database</span>
+                  <span class="ledger-value" id="sec-storage-mode">—</span>
                 </div>
                 <div class="ledger-row">
-                  <span class="ledger-label">GitHub Sync Branch</span>
-                  <span class="ledger-value" id="sec-github-branch">—</span>
+                  <span class="ledger-label">GitHub Backup Mode</span>
+                  <span class="ledger-value" id="sec-backup-workflow">—</span>
                 </div>
               </div>
             </div>

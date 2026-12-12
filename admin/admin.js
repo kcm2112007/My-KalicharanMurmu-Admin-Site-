@@ -6,12 +6,12 @@ import { initMemoryViewer } from '../assets/js/memoryViewer.js';
 import {
   changeAdminPassword,
   deleteAdminCollectionEntry,
+  downloadBlobFile,
   downloadTextFile,
   fetchSecurityOverview,
-  getResolvedAdminApiUrl,
   initializeAdminClient,
-  isCloudFunctionsEnabled,
   loadAdminWorkspace,
+  logAdminAuditEvent,
   logoutAdmin,
   observeAdminAuthState,
   reloadCurrentAdminUser,
@@ -21,10 +21,15 @@ import {
   sendVerificationEmailForCurrentUser,
   signInWithEmailAndPassword,
   syncLocalPublicJson,
-  uploadAdminImage,
   verifyCurrentAdminSession,
 } from './adminApiClient.js';
+import {
+  BACKUP_SCHEMA_VERSION,
+  buildPublicBackupZipBytes,
+  buildValidatedPublicBackup,
+} from './backupExportService.js';
 import { createDigitalPresenceManager } from './digitalPresenceManager.js';
+import { probeImageLoadable, validateImageReference } from './imageReferenceHelper.js';
 import { createJournalManager } from './journalManager.js';
 import { createMemoryManager } from './memoryManager.js';
 
@@ -38,8 +43,8 @@ const TAB_TITLES = {
   education: 'Education',
   achievements: 'Achievements',
   contact: 'Contact Settings',
-  settings: 'Website Settings',
-  security: 'Security & Sync',
+  settings: 'Website Settings & Backup',
+  security: 'Security & Sessions',
 };
 
 let contactPreviewState = 'idle';
@@ -56,6 +61,8 @@ const state = {
   adminSession: null,
   currentFirebaseUser: null,
   security: null,
+  loadedCollections: null,
+  lastBackupValidation: null,
   data: {
     profile: {},
     projects: [],
@@ -240,6 +247,13 @@ async function loadAllWorkspaceData({ showNotice = true } = {}) {
   ]);
 
   const workspace = workspaceRes?.workspace || null;
+  state.loadedCollections = workspaceRes?.loadedCollections || {
+    site_public: false,
+    projects: false,
+    memories: false,
+    journal: false,
+  };
+
   const source = workspace ? { ...baseline, ...workspace } : baseline;
   state.data.profile = source.profile || {};
   state.data.settings = source.settings || {};
@@ -256,12 +270,14 @@ async function loadAllWorkspaceData({ showNotice = true } = {}) {
 
   const refreshedEl = document.getElementById('last-refreshed-label');
   if (refreshedEl) {
-    refreshedEl.textContent = `Last synchronized: ${new Date().toLocaleTimeString()}`;
+    refreshedEl.textContent = workspace
+      ? `Live Firebase Firestore synchronized at ${new Date().toLocaleTimeString()}.`
+      : `Firestore unreachable — showing local fallback at ${new Date().toLocaleTimeString()}.`;
   }
 
   renderAllPanels();
   if (showNotice) {
-    showToast('Portfolio records synchronized.');
+    showToast(workspace ? 'Firestore workspace synchronized.' : 'Could not reach Firestore; showing local fallback.', !workspace);
   }
 }
 
@@ -294,6 +310,21 @@ function switchProfileSubtab(subKey = 'biography') {
   });
 }
 
+function switchSettingsSubtab(subKey = 'general') {
+  document.querySelectorAll('[data-settings-subtab]').forEach((btn) => {
+    const active = btn.getAttribute('data-settings-subtab') === subKey;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-selected', String(active));
+  });
+  ['general', 'backup'].forEach((key) => {
+    const subpanel = document.getElementById(`settings-subpanel-${key}`);
+    if (subpanel) subpanel.hidden = key !== subKey;
+  });
+  if (subKey === 'backup') {
+    renderBackupPanel();
+  }
+}
+
 function switchTab(tabKey) {
   let targetTab = tabKey;
   if (tabKey === 'skills' || tabKey === 'experience') {
@@ -311,6 +342,8 @@ function switchTab(tabKey) {
 
   if (targetTab === 'security') {
     refreshSecurityPanel({ silent: true });
+  } else if (targetTab === 'settings') {
+    renderBackupPanel();
   }
 
   document.getElementById('admin-sidebar')?.classList.remove('is-open');
@@ -334,6 +367,17 @@ function renderOverview() {
   document.getElementById('stat-platforms').textContent = `${pubDp} / ${(dp.items || []).length}`;
 }
 
+let lastValidProfilePreviewSrc = '../assets/images/cyber-portrait.jpg';
+let activeLocalPreviewBlobUrl = '';
+
+function setProfileImageStatus(message = '', tone = 'info') {
+  const statusEl = document.getElementById('profile-upload-status');
+  if (!statusEl) return;
+  statusEl.hidden = !message;
+  statusEl.textContent = message;
+  statusEl.className = `upload-status-text${tone === 'error' ? ' is-error' : tone === 'success' ? ' is-success' : ''}`;
+}
+
 function renderProfileForm() {
   const p = state.data.profile || {};
   document.getElementById('prof-name').value = p.name || '';
@@ -348,8 +392,12 @@ function renderProfileForm() {
 
   const preview = document.getElementById('profile-photo-preview');
   if (preview) {
-    preview.src = resolveAssetUrl(p.photo || './assets/images/cyber-portrait.jpg', '..');
+    const rawPath = p.photo || './assets/images/cyber-portrait.jpg';
+    const resolved = resolveAssetUrl(rawPath, '..');
+    preview.src = resolved;
+    lastValidProfilePreviewSrc = resolved;
   }
+  setProfileImageStatus('');
   renderSocialEditor(Array.isArray(p.socialLinks) ? p.socialLinks : []);
 }
 
@@ -414,12 +462,20 @@ function renderProjectsTable() {
     upBtn.addEventListener('click', async () => {
       const prev = list[index - 1];
       if (!prev) return;
-      const a = { ...proj, order: prev.order ?? index };
-      const b = { ...prev, order: proj.order ?? index + 1 };
-      state.data.projects = list.map((p) => (p.id === a.id ? a : p.id === b.id ? b : p));
-      await saveCollectionEntry('projects', a, 'projects.json', state.data.projects);
-      await saveCollectionEntry('projects', b, 'projects.json', state.data.projects);
-      renderAllPanels();
+      const previousProjects = state.data.projects;
+      const reindexed = list.map((p, i) => ({ ...p, order: i + 1 }));
+      const a = { ...reindexed[index], order: index };
+      const b = { ...reindexed[index - 1], order: index + 1 };
+      state.data.projects = reindexed.map((p) => (p.id === a.id ? a : p.id === b.id ? b : p));
+      try {
+        await saveCollectionEntry('projects', a, 'projects.json', state.data.projects);
+        await saveCollectionEntry('projects', b, 'projects.json', state.data.projects);
+        renderAllPanels();
+      } catch (err) {
+        state.data.projects = previousProjects;
+        renderAllPanels();
+        showToast(err.message || 'Could not reorder project.', true);
+      }
     });
 
     const downBtn = createEl('button', 'btn btn-ghost btn-sm', '↓');
@@ -428,12 +484,20 @@ function renderProjectsTable() {
     downBtn.addEventListener('click', async () => {
       const next = list[index + 1];
       if (!next) return;
-      const a = { ...proj, order: next.order ?? index + 2 };
-      const b = { ...next, order: proj.order ?? index + 1 };
-      state.data.projects = list.map((p) => (p.id === a.id ? a : p.id === b.id ? b : p));
-      await saveCollectionEntry('projects', a, 'projects.json', state.data.projects);
-      await saveCollectionEntry('projects', b, 'projects.json', state.data.projects);
-      renderAllPanels();
+      const previousProjects = state.data.projects;
+      const reindexed = list.map((p, i) => ({ ...p, order: i + 1 }));
+      const a = { ...reindexed[index], order: index + 2 };
+      const b = { ...reindexed[index + 1], order: index + 1 };
+      state.data.projects = reindexed.map((p) => (p.id === a.id ? a : p.id === b.id ? b : p));
+      try {
+        await saveCollectionEntry('projects', a, 'projects.json', state.data.projects);
+        await saveCollectionEntry('projects', b, 'projects.json', state.data.projects);
+        renderAllPanels();
+      } catch (err) {
+        state.data.projects = previousProjects;
+        renderAllPanels();
+        showToast(err.message || 'Could not reorder project.', true);
+      }
     });
     orderTd.append(upBtn, downBtn);
 
@@ -446,11 +510,18 @@ function renderProjectsTable() {
     const visBtn = createEl('button', 'btn btn-secondary btn-sm', isPub ? 'Published' : 'Draft');
     visBtn.type = 'button';
     visBtn.addEventListener('click', async () => {
+      const previousProjects = state.data.projects;
       const updated = { ...proj, published: !isPub };
       state.data.projects = list.map((p) => (p.id === proj.id ? updated : p));
-      await saveCollectionEntry('projects', updated, 'projects.json', state.data.projects);
-      renderAllPanels();
-      showToast(updated.published ? 'Project published.' : 'Project set to draft.');
+      try {
+        await saveCollectionEntry('projects', updated, 'projects.json', state.data.projects);
+        renderAllPanels();
+        showToast(updated.published ? 'Project published.' : 'Project set to draft.');
+      } catch (err) {
+        state.data.projects = previousProjects;
+        renderAllPanels();
+        showToast(err.message || 'Could not update project visibility.', true);
+      }
     });
     visTd.appendChild(visBtn);
 
@@ -458,10 +529,17 @@ function renderProjectsTable() {
     const featBtn = createEl('button', 'btn btn-secondary btn-sm', proj.featured ? 'Featured' : 'Standard');
     featBtn.type = 'button';
     featBtn.addEventListener('click', async () => {
+      const previousProjects = state.data.projects;
       const updated = { ...proj, featured: !proj.featured };
       state.data.projects = list.map((p) => (p.id === proj.id ? updated : p));
-      await saveCollectionEntry('projects', updated, 'projects.json', state.data.projects);
-      renderAllPanels();
+      try {
+        await saveCollectionEntry('projects', updated, 'projects.json', state.data.projects);
+        renderAllPanels();
+      } catch (err) {
+        state.data.projects = previousProjects;
+        renderAllPanels();
+        showToast(err.message || 'Could not update project spotlight.', true);
+      }
     });
     featTd.appendChild(featBtn);
 
@@ -476,10 +554,17 @@ function renderProjectsTable() {
     delBtn.addEventListener('click', async () => {
       const ok = await confirmAction(`Delete project "${proj.name}" permanently?`, 'Delete Project');
       if (!ok) return;
+      const previousProjects = state.data.projects;
       state.data.projects = list.filter((p) => p.id !== proj.id);
-      await deleteCollectionEntry('projects', proj.id, 'projects.json', state.data.projects);
-      renderAllPanels();
-      showToast('Project deleted.');
+      try {
+        await deleteCollectionEntry('projects', proj.id, 'projects.json', state.data.projects);
+        renderAllPanels();
+        showToast('Project deleted.');
+      } catch (err) {
+        state.data.projects = previousProjects;
+        renderAllPanels();
+        showToast(err.message || 'Could not delete project.', true);
+      }
     });
     actBtns.append(editBtn, delBtn);
     actTd.appendChild(actBtns);
@@ -505,10 +590,17 @@ function renderSkillsPanel() {
       const rmBtn = createEl('button', '', '×');
       rmBtn.type = 'button';
       rmBtn.addEventListener('click', async () => {
+        const previousSkills = state.data.skills;
         const nextData = { ...skillsData, categories: categories.filter((c) => c !== cat) };
         state.data.skills = nextData;
-        await persistSiteDoc('skills', 'skills.json', nextData);
-        renderAllPanels();
+        try {
+          await persistSiteDoc('skills', 'skills.json', nextData);
+          renderAllPanels();
+        } catch (err) {
+          state.data.skills = previousSkills;
+          renderAllPanels();
+          showToast(err.message || 'Could not remove skill category.', true);
+        }
       });
       chip.appendChild(rmBtn);
       catList.appendChild(chip);
@@ -528,24 +620,38 @@ function renderSkillsPanel() {
     upBtn.type = 'button';
     upBtn.disabled = idx === 0;
     upBtn.addEventListener('click', async () => {
+      const previousSkills = state.data.skills;
       const next = [...items];
       const [moved] = next.splice(idx, 1);
       next.splice(idx - 1, 0, moved);
       state.data.skills = { ...skillsData, items: next.map((s, i) => ({ ...s, order: i + 1 })) };
-      await persistSiteDoc('skills', 'skills.json', state.data.skills);
-      renderAllPanels();
+      try {
+        await persistSiteDoc('skills', 'skills.json', state.data.skills);
+        renderAllPanels();
+      } catch (err) {
+        state.data.skills = previousSkills;
+        renderAllPanels();
+        showToast(err.message || 'Could not reorder skill.', true);
+      }
     });
 
     const downBtn = createEl('button', 'btn btn-ghost btn-sm', '↓');
     downBtn.type = 'button';
     downBtn.disabled = idx === items.length - 1;
     downBtn.addEventListener('click', async () => {
+      const previousSkills = state.data.skills;
       const next = [...items];
       const [moved] = next.splice(idx, 1);
       next.splice(idx + 1, 0, moved);
       state.data.skills = { ...skillsData, items: next.map((s, i) => ({ ...s, order: i + 1 })) };
-      await persistSiteDoc('skills', 'skills.json', state.data.skills);
-      renderAllPanels();
+      try {
+        await persistSiteDoc('skills', 'skills.json', state.data.skills);
+        renderAllPanels();
+      } catch (err) {
+        state.data.skills = previousSkills;
+        renderAllPanels();
+        showToast(err.message || 'Could not reorder skill.', true);
+      }
     });
     orderTd.append(upBtn, downBtn);
 
@@ -564,9 +670,17 @@ function renderSkillsPanel() {
     delBtn.addEventListener('click', async () => {
       const ok = await confirmAction(`Remove skill "${skill.name}"?`);
       if (!ok) return;
+      const previousSkills = state.data.skills;
       state.data.skills = { ...skillsData, items: items.filter((s) => s.id !== skill.id) };
-      await persistSiteDoc('skills', 'skills.json', state.data.skills);
-      renderAllPanels();
+      try {
+        await persistSiteDoc('skills', 'skills.json', state.data.skills);
+        renderAllPanels();
+        showToast('Skill removed.');
+      } catch (err) {
+        state.data.skills = previousSkills;
+        renderAllPanels();
+        showToast(err.message || 'Could not remove skill.', true);
+      }
     });
     actBtns.append(editBtn, delBtn);
     actTd.appendChild(actBtns);
@@ -602,10 +716,18 @@ function renderEducationTable() {
     delBtn.addEventListener('click', async () => {
       const ok = await confirmAction(`Remove education "${edu.qualification}"?`);
       if (!ok) return;
+      const previousEducation = state.data.education;
       const updated = list.filter((e) => e.id !== edu.id);
       state.data.education = updated;
-      await persistSiteDoc('education', 'education.json', { items: updated }, updated);
-      renderAllPanels();
+      try {
+        await persistSiteDoc('education', 'education.json', { items: updated }, updated);
+        renderAllPanels();
+        showToast('Education entry removed.');
+      } catch (err) {
+        state.data.education = previousEducation;
+        renderAllPanels();
+        showToast(err.message || 'Could not remove education entry.', true);
+      }
     });
     actBtns.append(editBtn, delBtn);
     actTd.appendChild(actBtns);
@@ -640,10 +762,18 @@ function renderAchievementsTable() {
     delBtn.addEventListener('click', async () => {
       const ok = await confirmAction(`Remove achievement "${item.title}"?`);
       if (!ok) return;
+      const previousAchievements = state.data.achievements;
       const updated = list.filter((a) => a.id !== item.id);
       state.data.achievements = updated;
-      await persistSiteDoc('achievements', 'achievements.json', { items: updated }, updated);
-      renderAllPanels();
+      try {
+        await persistSiteDoc('achievements', 'achievements.json', { items: updated }, updated);
+        renderAllPanels();
+        showToast('Achievement removed.');
+      } catch (err) {
+        state.data.achievements = previousAchievements;
+        renderAllPanels();
+        showToast(err.message || 'Could not remove achievement.', true);
+      }
     });
     actBtns.append(editBtn, delBtn);
     actTd.appendChild(actBtns);
@@ -678,10 +808,18 @@ function renderExperienceTable() {
     delBtn.addEventListener('click', async () => {
       const ok = await confirmAction(`Remove experience "${exp.position}"?`);
       if (!ok) return;
+      const previousExperience = state.data.experience;
       const updated = list.filter((x) => x.id !== exp.id);
       state.data.experience = updated;
-      await persistSiteDoc('experience', 'experience.json', { items: updated }, updated);
-      renderAllPanels();
+      try {
+        await persistSiteDoc('experience', 'experience.json', { items: updated }, updated);
+        renderAllPanels();
+        showToast('Experience removed.');
+      } catch (err) {
+        state.data.experience = previousExperience;
+        renderAllPanels();
+        showToast(err.message || 'Could not remove experience.', true);
+      }
     });
     actBtns.append(editBtn, delBtn);
     actTd.appendChild(actBtns);
@@ -765,15 +903,112 @@ function renderContactPreview() {
   }
 }
 
+function renderBackupPanel() {
+  const validation = buildValidatedPublicBackup(state.data, {
+    loadedCollections: state.loadedCollections,
+  });
+  state.lastBackupValidation = validation;
+
+  const validEl = document.getElementById('backup-stat-valid');
+  const pubEl = document.getElementById('backup-stat-published');
+  const exclEl = document.getElementById('backup-stat-excluded');
+  const schemaEl = document.getElementById('backup-stat-schema');
+  const msgBox = document.getElementById('backup-validation-messages');
+  const zipBtn = document.getElementById('download-complete-zip-btn');
+  const tbody = document.getElementById('backup-files-tbody');
+
+  if (validEl) {
+    validEl.textContent = validation.valid ? 'Ready (Validated)' : 'Blocked — Fix Issues';
+  }
+  if (pubEl && validation.summary) {
+    pubEl.textContent = String(validation.summary.totalPublishedRecords);
+  }
+  if (exclEl && validation.summary) {
+    exclEl.textContent = String(validation.summary.excludedDraftsTotal);
+  }
+  if (schemaEl && validation.summary) {
+    schemaEl.textContent = `v${BACKUP_SCHEMA_VERSION} · ${validation.summary.totalFiles} JSON + manifest`;
+  }
+  if (zipBtn) {
+    zipBtn.disabled = !validation.valid;
+  }
+
+  if (msgBox) {
+    msgBox.replaceChildren();
+    if (validation.errors.length > 0) {
+      msgBox.hidden = false;
+      msgBox.className = 'backup-alert is-error';
+      msgBox.appendChild(createEl('strong', '', 'Export blocked until resolved:'));
+      const ul = createEl('ul', 'backup-alert-list');
+      validation.errors.forEach((err) => ul.appendChild(createEl('li', '', err)));
+      msgBox.appendChild(ul);
+    } else if (validation.warnings.length > 0) {
+      msgBox.hidden = false;
+      msgBox.className = 'backup-alert is-warning';
+      msgBox.appendChild(createEl('strong', '', 'Pre-export notices:'));
+      const ul = createEl('ul', 'backup-alert-list');
+      validation.warnings.forEach((w) => ul.appendChild(createEl('li', '', w)));
+      msgBox.appendChild(ul);
+    } else {
+      msgBox.hidden = false;
+      msgBox.className = 'backup-alert is-ok';
+      msgBox.textContent =
+        'All Firestore collections loaded and validated. Zero private collections, drafts, or secrets detected.';
+    }
+  }
+
+  if (tbody) {
+    tbody.replaceChildren();
+    validation.files.forEach((file) => {
+      const tr = document.createElement('tr');
+
+      const nameTd = document.createElement('td');
+      nameTd.appendChild(createEl('strong', '', file.label));
+      nameTd.appendChild(
+        createEl('div', 'field-hint', `${file.filename} · ${Math.max(1, Math.round(file.bytes / 1024))} KB`)
+      );
+
+      const pathTd = document.createElement('td');
+      pathTd.appendChild(createEl('code', 'mono-meta', file.repoPath));
+
+      const countTd = createEl('td', '', String(file.recordCount));
+
+      const actTd = document.createElement('td');
+      const dlBtn = createEl('button', 'btn btn-secondary btn-sm', 'Download JSON');
+      dlBtn.type = 'button';
+      dlBtn.disabled = !validation.valid;
+      dlBtn.addEventListener('click', () => {
+        const fresh = buildValidatedPublicBackup(state.data, {
+          loadedCollections: state.loadedCollections,
+        });
+        if (!fresh.valid) {
+          renderBackupPanel();
+          showToast(fresh.errors[0] || 'Export blocked by validation.', true);
+          return;
+        }
+        const match = fresh.files.find((f) => f.key === file.key);
+        if (!match) return;
+        downloadTextFile(match.filename, match.jsonText, 'application/json');
+        logAdminAuditEvent('backup_file_exported', `Exported ${match.filename}`).catch(() => {});
+        showToast(`Downloaded ${match.filename} (published public data only).`);
+      });
+      actTd.appendChild(dlBtn);
+
+      tr.append(nameTd, pathTd, countTd, actTd);
+      tbody.appendChild(tr);
+    });
+  }
+}
+
 function renderSecurityPanel() {
   const sec = state.security;
   if (!sec) return;
 
   const methodEl = document.getElementById('sec-auth-method');
-  if (methodEl) methodEl.textContent = sec.authMethod || 'Firebase Email/Password + Cloud Functions';
+  if (methodEl) methodEl.textContent = sec.authMethod || 'Firebase Authentication (Email + Password) & Firestore Rules';
 
   const allowEl = document.getElementById('sec-allowlist-source');
-  if (allowEl) allowEl.textContent = sec.allowlistMode || 'Server Allowlist';
+  if (allowEl) allowEl.textContent = sec.allowlistMode || 'UID-Based Firestore Rules';
 
   const emailEl = document.getElementById('sec-admin-email');
   if (emailEl) emailEl.textContent = sec.adminEmail || state.adminSession?.email || '—';
@@ -781,15 +1016,11 @@ function renderSecurityPanel() {
   const uidEl = document.getElementById('sec-admin-uid');
   if (uidEl) uidEl.textContent = sec.adminUid || state.adminSession?.uid || '—';
 
-  const repoEl = document.getElementById('sec-github-repo');
-  if (repoEl) {
-    repoEl.textContent = sec.githubConfigured
-      ? `${sec.githubRepo || 'Configured'} (${getResolvedAdminApiUrl() ? 'Cloud Functions Connected' : 'Offline'})`
-      : 'Not configured in Cloud Function secrets';
-  }
+  const storageEl = document.getElementById('sec-storage-mode');
+  if (storageEl) storageEl.textContent = sec.storageMode || 'Firebase Firestore Primary (Spark Plan)';
 
-  const branchEl = document.getElementById('sec-github-branch');
-  if (branchEl) branchEl.textContent = sec.githubBranch || 'main';
+  const backupEl = document.getElementById('sec-backup-workflow');
+  if (backupEl) backupEl.textContent = sec.backupWorkflow || 'Manual Public JSON / ZIP Export → GitHub data/';
 
   const evtBody = document.getElementById('security-events-tbody');
   if (evtBody) {
@@ -820,6 +1051,7 @@ function renderAllPanels() {
   digitalPresenceManager?.renderTable();
   renderContactSettingsPanel();
   renderSettingsForm();
+  renderBackupPanel();
   renderSecurityPanel();
 }
 
@@ -884,6 +1116,94 @@ function addFormField(container, { label, name, type = 'text', value = '', requi
   return input;
 }
 
+function attachModalImageControls(form, imgInput, { hintText = '' } = {}) {
+  const preview = createEl('img', 'modal-img-preview');
+  preview.alt = 'Image preview';
+  preview.referrerPolicy = 'no-referrer';
+  let lastValidSrc = '';
+
+  const statusNote = createEl('p', 'upload-status-text', '');
+  statusNote.hidden = true;
+
+  const syncPreview = (val) => {
+    const check = validateImageReference(val, { allowEmpty: true });
+    if (check.valid && check.normalized) {
+      const resolved = resolveAssetUrl(check.normalized, '..');
+      preview.src = resolved;
+      preview.hidden = false;
+      lastValidSrc = resolved;
+    } else if (!val.trim()) {
+      preview.removeAttribute('src');
+      preview.hidden = true;
+      lastValidSrc = '';
+    }
+  };
+  syncPreview(imgInput.value || '');
+
+  imgInput.addEventListener('input', () => {
+    statusNote.hidden = true;
+    syncPreview(imgInput.value);
+  });
+
+  const actionRow = createEl('div', 'table-actions');
+  const validateBtn = createEl('button', 'btn btn-secondary btn-sm', 'Validate & Preview');
+  validateBtn.type = 'button';
+  validateBtn.addEventListener('click', async () => {
+    const raw = imgInput.value.trim();
+    if (!raw) {
+      statusNote.hidden = false;
+      statusNote.className = 'upload-status-text is-error';
+      statusNote.textContent = 'Enter an https:// image URL or ./assets/images/... path first.';
+      return;
+    }
+    validateBtn.disabled = true;
+    validateBtn.textContent = 'Checking...';
+    try {
+      const probe = await probeImageLoadable(raw, { rootPrefix: '..' });
+      if (probe.ok) {
+        imgInput.value = probe.normalized;
+        preview.src = probe.resolvedSrc;
+        preview.hidden = false;
+        lastValidSrc = probe.resolvedSrc;
+        statusNote.hidden = false;
+        statusNote.className = 'upload-status-text is-success';
+        statusNote.textContent =
+          probe.width && probe.height
+            ? `Verified (${probe.width}×${probe.height}).`
+            : 'Image reference verified.';
+      } else {
+        if (lastValidSrc) {
+          preview.src = lastValidSrc;
+          preview.hidden = false;
+        }
+        statusNote.hidden = false;
+        statusNote.className = 'upload-status-text is-error';
+        statusNote.textContent = `${probe.error} Existing preview preserved.`;
+      }
+    } finally {
+      validateBtn.disabled = false;
+      validateBtn.textContent = 'Validate & Preview';
+    }
+  });
+
+  const removeBtn = createEl('button', 'btn btn-ghost btn-sm', 'Remove Image');
+  removeBtn.type = 'button';
+  removeBtn.addEventListener('click', () => {
+    imgInput.value = '';
+    lastValidSrc = '';
+    preview.removeAttribute('src');
+    preview.hidden = true;
+    statusNote.hidden = false;
+    statusNote.className = 'upload-status-text';
+    statusNote.textContent = 'Image reference cleared.';
+  });
+
+  actionRow.append(validateBtn, removeBtn);
+  form.append(actionRow);
+  if (hintText) form.append(createEl('p', 'field-hint', hintText));
+  form.append(statusNote, preview);
+}
+
 function openProjectModal(existing = null) {
   const list = [...(state.data.projects || [])];
   openCrudModal(
@@ -908,25 +1228,14 @@ function openProjectModal(existing = null) {
       form.appendChild(statusRow);
 
       const imgInput = addFormField(form, {
-        label: 'Project Cover Image Path',
+        label: 'Project Cover Image (HTTPS URL or GitHub Repo Path)',
         name: 'image',
         value: existing?.image || './assets/images/cyber-project.jpg',
+        placeholder: 'https://... or ./assets/images/cyber-project.jpg',
       });
-      const upBtn = createEl('button', 'btn btn-secondary btn-sm', 'Upload Project Image');
-      upBtn.type = 'button';
-      const upFile = document.createElement('input');
-      upFile.type = 'file';
-      upFile.accept = 'image/jpeg,image/png,image/webp';
-      upFile.hidden = true;
-      upBtn.addEventListener('click', () => upFile.click());
-      upFile.addEventListener('change', async () => {
-        const f = upFile.files?.[0];
-        if (!f) return;
-        const res = await uploadAdminImage('uploads', f, 'project');
-        imgInput.value = res.path;
-        showToast('Project image uploaded.');
+      attachModalImageControls(form, imgInput, {
+        hintText: 'Paste a direct https:// image URL or upload the image to assets/images/ in GitHub and enter ./assets/images/your-file.jpg.',
       });
-      form.append(upBtn, upFile);
 
       const pubLabel = createEl('label', 'checkbox-row');
       const pubCheck = document.createElement('input');
@@ -945,6 +1254,10 @@ function openProjectModal(existing = null) {
       form.appendChild(featLabel);
     },
     async (fd) => {
+      const imgCheck = validateImageReference(String(fd.get('image') || '').trim(), { allowEmpty: true });
+      if (!imgCheck.valid) {
+        throw new Error(imgCheck.error);
+      }
       const entry = {
         id: existing?.id || `proj-${Date.now().toString(36)}`,
         name: String(fd.get('name') || '').trim(),
@@ -952,7 +1265,7 @@ function openProjectModal(existing = null) {
         technologies: String(fd.get('technologies') || '').split(',').map((t) => t.trim()).filter(Boolean),
         liveUrl: String(fd.get('liveUrl') || '').trim(),
         status: String(fd.get('status') || 'Completed'),
-        image: String(fd.get('image') || '').trim(),
+        image: imgCheck.normalized,
         featured: fd.get('featured') === 'on',
         published: fd.get('published') === 'on',
         order: existing?.order || list.length + 1,
@@ -1052,31 +1365,29 @@ function openAchievementModal(existing = null) {
       addFormField(form, { label: 'Issuer', name: 'issuer', value: existing?.issuer, required: true });
       addFormField(form, { label: 'Date', name: 'date', value: existing?.date });
       addFormField(form, { label: 'Description', name: 'description', type: 'textarea', value: existing?.description });
-      const certIn = addFormField(form, { label: 'Certificate Path / URL', name: 'certificateUrl', value: existing?.certificateUrl });
-      const upBtn = createEl('button', 'btn btn-secondary btn-sm', 'Upload Certificate Image');
-      upBtn.type = 'button';
-      const upFile = document.createElement('input');
-      upFile.type = 'file';
-      upFile.accept = 'image/jpeg,image/png,image/webp';
-      upFile.hidden = true;
-      upBtn.addEventListener('click', () => upFile.click());
-      upFile.addEventListener('change', async () => {
-        const f = upFile.files?.[0];
-        if (!f) return;
-        const res = await uploadAdminImage('uploads', f, 'cert');
-        certIn.value = res.path;
-        showToast('Certificate uploaded.');
+      const certIn = addFormField(form, {
+        label: 'Certificate Image / Link (HTTPS URL or Repo Path)',
+        name: 'certificateUrl',
+        value: existing?.certificateUrl,
+        placeholder: 'https://... or ./assets/images/certificate.jpg',
       });
-      form.append(upBtn, upFile);
+      attachModalImageControls(form, certIn, {
+        hintText: 'Optional. Paste a verified https:// certificate link or an image path inside ./assets/images/.',
+      });
     },
     async (fd) => {
+      const rawCert = String(fd.get('certificateUrl') || '').trim();
+      const certCheck = validateImageReference(rawCert, { allowEmpty: true });
+      if (!certCheck.valid) {
+        throw new Error(certCheck.error);
+      }
       const entry = {
         id: existing?.id || `ach-${Date.now().toString(36)}`,
         title: String(fd.get('title') || '').trim(),
         issuer: String(fd.get('issuer') || '').trim(),
         date: String(fd.get('date') || '').trim(),
         description: String(fd.get('description') || '').trim(),
-        certificateUrl: String(fd.get('certificateUrl') || '').trim(),
+        certificateUrl: certCheck.normalized,
       };
       const updated = existing ? list.map((a) => (a.id === existing.id ? entry : a)) : [...list, entry];
       state.data.achievements = updated;
@@ -1338,6 +1649,12 @@ function bindEvents() {
   document.querySelectorAll('[data-profile-subtab]').forEach((btn) => {
     btn.addEventListener('click', () => switchProfileSubtab(btn.getAttribute('data-profile-subtab')));
   });
+  document.querySelectorAll('[data-settings-subtab]').forEach((btn) => {
+    btn.addEventListener('click', () => switchSettingsSubtab(btn.getAttribute('data-settings-subtab')));
+  });
+  document.getElementById('open-backup-subtab-btn')?.addEventListener('click', () => {
+    switchSettingsSubtab('backup');
+  });
 
   const sidebar = document.getElementById('admin-sidebar');
   const backdrop = document.getElementById('sidebar-backdrop');
@@ -1377,28 +1694,94 @@ function bindEvents() {
     document.getElementById('journal-preview-modal').hidden = true;
   });
 
-  // Profile upload & save
-  document.getElementById('profile-photo-upload-btn')?.addEventListener('click', () => {
+  // Option A Profile Image Manager (HTTPS URL or GitHub Repo Path + Validate & Preview + Local Preview Only)
+  const validateBtn = document.getElementById('profile-photo-validate-btn');
+  validateBtn?.addEventListener('click', async () => {
+    const urlInput = document.getElementById('profile-photo-url');
+    const previewImg = document.getElementById('profile-photo-preview');
+    const raw = urlInput?.value.trim() || '';
+
+    if (!raw) {
+      setProfileImageStatus(
+        'Enter an HTTPS image URL or a ./assets/images/... repository path first.',
+        'error'
+      );
+      return;
+    }
+
+    validateBtn.disabled = true;
+    validateBtn.textContent = 'Checking...';
+    setProfileImageStatus('Validating and loading image preview...', 'info');
+
+    try {
+      const probe = await probeImageLoadable(raw, { rootPrefix: '..' });
+      if (probe.ok) {
+        if (urlInput) urlInput.value = probe.normalized;
+        if (previewImg) previewImg.src = probe.resolvedSrc;
+        lastValidProfilePreviewSrc = probe.resolvedSrc;
+        setProfileImageStatus(
+          probe.width && probe.height
+            ? `Image verified (${probe.width}×${probe.height}). Tap "Save Profile" to publish to Firestore.`
+            : 'Image verified. Tap "Save Profile" to publish to Firestore.',
+          'success'
+        );
+        showToast('Profile image verified.');
+      } else {
+        // Preserve existing working preview when validation fails
+        if (previewImg && lastValidProfilePreviewSrc) {
+          previewImg.src = lastValidProfilePreviewSrc;
+        }
+        setProfileImageStatus(`${probe.error} Existing profile image preserved.`, 'error');
+        showToast(probe.error || 'Could not load profile image.', true);
+      }
+    } finally {
+      validateBtn.disabled = false;
+      validateBtn.textContent = 'Validate & Preview';
+    }
+  });
+
+  document.getElementById('profile-photo-remove-btn')?.addEventListener('click', () => {
+    const urlInput = document.getElementById('profile-photo-url');
+    const previewImg = document.getElementById('profile-photo-preview');
+    if (urlInput) urlInput.value = '';
+    const fallback = '../assets/images/cyber-portrait.jpg';
+    if (previewImg) previewImg.src = fallback;
+    lastValidProfilePreviewSrc = fallback;
+    setProfileImageStatus('Custom photo cleared. Default portrait will be used when saved.');
+  });
+
+  document.getElementById('profile-photo-local-preview-btn')?.addEventListener('click', () => {
     document.getElementById('profile-photo-file')?.click();
   });
-  document.getElementById('profile-photo-file')?.addEventListener('change', async (e) => {
+
+  document.getElementById('profile-photo-file')?.addEventListener('change', (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    try {
-      const uploaded = await uploadAdminImage('uploads', file, 'avatar');
-      document.getElementById('profile-photo-url').value = uploaded.path;
-      document.getElementById('profile-photo-preview').src = resolveAssetUrl(uploaded.path, '..');
-      showToast('Profile photograph uploaded.');
-    } catch (err) {
-      showToast(err.message || 'Upload failed.', true);
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setProfileImageStatus('Local preview supports JPEG, PNG, or WebP images only.', 'error');
+      return;
     }
+    const previewImg = document.getElementById('profile-photo-preview');
+    if (activeLocalPreviewBlobUrl) {
+      URL.revokeObjectURL(activeLocalPreviewBlobUrl);
+    }
+    activeLocalPreviewBlobUrl = URL.createObjectURL(file);
+    if (previewImg) previewImg.src = activeLocalPreviewBlobUrl;
+    setProfileImageStatus(
+      `Local preview only ("${file.name}"). Not uploaded — upload this file to GitHub assets/images/ and paste its ./assets/images/... path (or an https:// URL) before saving.`,
+      'info'
+    );
   });
 
   document.getElementById('profile-photo-url')?.addEventListener('input', (e) => {
     const val = e.target.value.trim();
     const preview = document.getElementById('profile-photo-preview');
-    if (preview && val) preview.src = resolveAssetUrl(val, '..');
+    setProfileImageStatus('');
+    const check = validateImageReference(val, { allowEmpty: true });
+    if (preview && check.valid && check.normalized) {
+      preview.src = resolveAssetUrl(check.normalized, '..');
+    }
   });
 
   document.getElementById('add-social-btn')?.addEventListener('click', () => {
@@ -1410,6 +1793,13 @@ function bindEvents() {
   document.getElementById('profile-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
+      const rawPhoto = document.getElementById('profile-photo-url').value.trim();
+      const photoCheck = validateImageReference(rawPhoto, { allowEmpty: true });
+      if (!photoCheck.valid) {
+        setProfileImageStatus(`${photoCheck.error} Previous profile photo preserved.`, 'error');
+        showToast(photoCheck.error, true);
+        return;
+      }
       const updated = {
         ...(state.data.profile || {}),
         name: document.getElementById('prof-name').value.trim(),
@@ -1420,14 +1810,14 @@ function bindEvents() {
         shortIntro: document.getElementById('prof-intro').value.trim(),
         bio: document.getElementById('prof-bio').value.trim(),
         interests: document.getElementById('prof-interests').value.split(',').map((i) => i.trim()).filter(Boolean),
-        photo: document.getElementById('profile-photo-url').value.trim() || './assets/images/cyber-portrait.jpg',
+        photo: photoCheck.normalized || './assets/images/cyber-portrait.jpg',
         socialLinks: collectSocialEditor(),
         updatedAt: new Date().toISOString(),
       };
       state.data.profile = updated;
       await persistSiteDoc('profile', 'profile.json', updated);
       renderAllPanels();
-      showToast('Profile updated.');
+      showToast('Profile saved to Firestore.');
     } catch (err) {
       showToast(err.message || 'Could not save profile.', true);
     }
@@ -1463,10 +1853,18 @@ function bindEvents() {
       showToast('Category already exists.', true);
       return;
     }
+    const previousSkills = state.data.skills;
     input.value = '';
     state.data.skills = { ...skillsData, categories: [...cats, name] };
-    await persistSiteDoc('skills', 'skills.json', state.data.skills);
-    renderAllPanels();
+    try {
+      await persistSiteDoc('skills', 'skills.json', state.data.skills);
+      renderAllPanels();
+      showToast('Skill category added.');
+    } catch (err) {
+      state.data.skills = previousSkills;
+      renderAllPanels();
+      showToast(err.message || 'Could not add skill category.', true);
+    }
   });
   document.getElementById('add-skill-btn')?.addEventListener('click', () => openSkillModal(null));
   document.getElementById('add-education-btn')?.addEventListener('click', () => openEducationModal(null));
@@ -1562,27 +1960,35 @@ function bindEvents() {
     }
   });
 
-  document.getElementById('export-public-json-btn')?.addEventListener('click', () => {
-    const publicBundle = {
-      profile: state.data.profile,
-      projects: (state.data.projects || []).filter((p) => p.published !== false),
-      memories: {
-        categories: state.data.memories?.categories || [],
-        items: (state.data.memories?.items || []).filter((m) => m.status === 'published'),
-      },
-      journal: {
-        categories: state.data.journal?.categories || [],
-        items: (state.data.journal?.items || []).filter((j) => j.status === 'published'),
-      },
-      digitalPresence: state.data.digitalPresence,
-      skills: state.data.skills,
-      education: state.data.education,
-      achievements: state.data.achievements,
-      experience: state.data.experience,
-      settings: state.data.settings,
-    };
-    downloadTextFile('portfolio-public-snapshot.json', JSON.stringify(publicBundle, null, 2));
-    showToast('Downloaded public snapshot (drafts strictly omitted).');
+  // Backup & Export actions (Settings -> Backup & Export)
+  document.getElementById('refresh-backup-summary-btn')?.addEventListener('click', () => {
+    renderBackupPanel();
+    const ok = state.lastBackupValidation?.valid;
+    showToast(ok ? 'Backup validation passed.' : 'Backup validation found issues.', !ok);
+  });
+
+  document.getElementById('download-complete-zip-btn')?.addEventListener('click', () => {
+    const validation = buildValidatedPublicBackup(state.data, {
+      loadedCollections: state.loadedCollections,
+    });
+    renderBackupPanel();
+    if (!validation.valid) {
+      showToast(validation.errors[0] || 'Export blocked by pre-export validation.', true);
+      return;
+    }
+    try {
+      const zipBytes = buildPublicBackupZipBytes(validation);
+      const dateStamp = validation.manifest.exportedAt.slice(0, 10);
+      const filename = `portfolio-public-backup-${dateStamp}.zip`;
+      downloadBlobFile(filename, new Blob([zipBytes], { type: 'application/zip' }));
+      logAdminAuditEvent(
+        'backup_zip_exported',
+        `Exported ${filename} (${validation.summary.totalPublishedRecords} published records)`
+      ).catch(() => {});
+      showToast(`Downloaded ${filename} (published public data only; upload manually to GitHub data/).`);
+    } catch (err) {
+      showToast(err?.message || 'Could not build backup ZIP archive.', true);
+    }
   });
 }
 
@@ -1670,8 +2076,8 @@ async function verifyUserAndOpenDashboard(user) {
     return;
   }
 
-  // If using direct Firestore Security Rules (without Cloud Functions), require verified email first
-  if (!isCloudFunctionsEnabled() && !user.emailVerified) {
+  // Firestore Security Rules require a verified email address for admin access
+  if (!user.emailVerified) {
     const labelEl = document.getElementById('verify-email-account-label');
     if (labelEl) labelEl.textContent = user.email || user.uid || 'Signed-in account';
     showAuthGate(
@@ -1683,9 +2089,7 @@ async function verifyUserAndOpenDashboard(user) {
   }
 
   showAuthGate(
-    isCloudFunctionsEnabled()
-      ? 'Verifying administrator permissions with Cloud Functions...'
-      : 'Verifying administrator permissions with Firebase Firestore Security Rules...',
+    'Verifying administrator permissions with Firebase Firestore Security Rules...',
     'loading',
     { view: 'loading' }
   );

@@ -12,7 +12,7 @@ const SAFE_DATA_FILES = new Set([
 ]);
 
 const SAFE_IMAGE_PATH_REGEX =
-  /^assets\/images\/(uploads|memories|platforms|journal)\/[a-zA-Z0-9][a-zA-Z0-9_-]{0,80}\.(jpg|jpeg|png|webp)$/i;
+  /^assets\/images\/(uploads|profile|memories|platforms|journal)\/[a-zA-Z0-9][a-zA-Z0-9_-]{0,80}\.(jpg|jpeg|png|webp)$/i;
 
 export function isAllowedRepoContentPath(repoPath) {
   if (typeof repoPath !== 'string') return false;
@@ -83,6 +83,47 @@ export function createGitHubContentClient(getConfig, fetchImpl = fetch) {
     };
   }
 
+  function mapGitHubError(status, fallbackPrefix, detailMessage = '') {
+    if (status === 401 || status === 403) {
+      const err = new Error(
+        'GitHub API rejected credentials or repository permissions. Verify GITHUB_TOKEN has Contents write access.'
+      );
+      err.status = 502;
+      return err;
+    }
+    if (status === 404) {
+      const err = new Error(
+        'GitHub repository or target branch was not found. Verify GITHUB_OWNER, GITHUB_REPO, and GITHUB_BRANCH.'
+      );
+      err.status = 502;
+      return err;
+    }
+    if (status === 409) {
+      const err = new Error('GitHub file conflict while updating repository content. Please retry.');
+      err.status = 409;
+      return err;
+    }
+    if (status === 422) {
+      const err = new Error(
+        detailMessage
+          ? `GitHub rejected the file commit (${detailMessage.slice(0, 120)}).`
+          : 'GitHub rejected the file commit payload.'
+      );
+      err.status = 422;
+      return err;
+    }
+    if (status === 429) {
+      const err = new Error('GitHub API rate limit reached. Please wait a moment and retry.');
+      err.status = 503;
+      return err;
+    }
+    const err = new Error(
+      `${fallbackPrefix}${detailMessage ? `: ${detailMessage.slice(0, 120)}` : ` (HTTP ${status}).`}`
+    );
+    err.status = 502;
+    return err;
+  }
+
   async function getFile(repoPath) {
     const { token, owner, repo, branch } = requireConfig();
     const url = buildContentsUrl(owner, repo, repoPath, branch, true);
@@ -96,12 +137,9 @@ export function createGitHubContentClient(getConfig, fetchImpl = fetch) {
     }
 
     if (!resp.ok) {
-      const detail = await resp.text().catch(() => '');
-      const err = new Error(
-        `GitHub read failed (${resp.status})${detail ? `: ${detail.slice(0, 120)}` : '.'}`
-      );
-      err.status = resp.status === 401 || resp.status === 403 ? 502 : resp.status;
-      throw err;
+      const errBody = await resp.json().catch(() => ({}));
+      const msg = errBody?.message ? String(errBody.message) : '';
+      throw mapGitHubError(resp.status, 'GitHub read failed', msg);
     }
 
     const payload = await resp.json();
@@ -114,9 +152,20 @@ export function createGitHubContentClient(getConfig, fetchImpl = fetch) {
     };
   }
 
-  async function putFileBase64(repoPath, base64Content, commitMessage) {
+  async function putFileBase64(
+    repoPath,
+    base64Content,
+    commitMessage,
+    { allowOverwrite = true } = {}
+  ) {
     const { token, owner, repo, branch } = requireConfig();
     const current = await getFile(repoPath);
+    if (current.exists && !allowOverwrite) {
+      const err = new Error('Target filename already exists in repository. Refusing to overwrite.');
+      err.status = 409;
+      throw err;
+    }
+
     const url = buildContentsUrl(owner, repo, repoPath, branch, false);
 
     const body = {
@@ -139,18 +188,23 @@ export function createGitHubContentClient(getConfig, fetchImpl = fetch) {
 
     if (!resp.ok) {
       const errBody = await resp.json().catch(() => ({}));
-      const msg = errBody?.message ? String(errBody.message) : `HTTP ${resp.status}`;
-      const err = new Error(`GitHub write failed: ${msg}`);
-      err.status = resp.status === 409 ? 409 : 502;
-      throw err;
+      const msg = errBody?.message ? String(errBody.message) : '';
+      throw mapGitHubError(resp.status, 'GitHub write failed', msg);
     }
 
     const result = await resp.json().catch(() => ({}));
+    const encodedPath = repoPath
+      .split('/')
+      .map((seg) => encodeURIComponent(seg))
+      .join('/');
+    const rawUrl = `https://raw.githubusercontent.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${encodeURIComponent(branch)}/${encodedPath}`;
     return {
       ok: true,
       path: repoPath,
+      rawUrl,
       sha: result?.content?.sha || null,
       commitSha: result?.commit?.sha || null,
+      updatedExisting: Boolean(current.exists),
     };
   }
 

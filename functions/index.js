@@ -11,16 +11,20 @@ const GITHUB_OWNER = defineSecret('GITHUB_OWNER');
 const GITHUB_REPO = defineSecret('GITHUB_REPO');
 const GITHUB_BRANCH = defineSecret('GITHUB_BRANCH');
 const ADMIN_UID = defineSecret('ADMIN_UID');
-const ADMIN_EMAIL = defineSecret('ADMIN_EMAIL');
 const ALLOWED_ORIGINS = defineSecret('ALLOWED_ORIGINS');
 
 function getFirebaseAdminApp() {
-  return getApps().length ? getApp() : initializeApp();
+  if (getApps().length) return getApp();
+  const projectId = process.env.GCLOUD_PROJECT || process.env.GCP_PROJECT || 'gen-lang-client-0115010363';
+  return initializeApp({ projectId });
 }
 
 function getOptionalFirestore() {
   const adminApp = getFirebaseAdminApp();
-  const databaseId = String(process.env.FIRESTORE_DATABASE_ID || '').trim();
+  const databaseId = String(
+    process.env.FIRESTORE_DATABASE_ID ||
+      'ai-studio-personalportfoli-6ee31e39-4b4f-49cd-b8d3-cd5c37196889'
+  ).trim();
   return databaseId ? getFirestore(adminApp, databaseId) : getFirestore(adminApp);
 }
 
@@ -79,9 +83,9 @@ const firestoreStore = {
 
 function readRuntimeConfig() {
   return {
-    projectId: process.env.GCLOUD_PROJECT || process.env.GCP_PROJECT || '',
+    projectId: process.env.GCLOUD_PROJECT || process.env.GCP_PROJECT || 'gen-lang-client-0115010363',
     adminUid: ADMIN_UID.value() || process.env.ADMIN_UID || '',
-    adminEmail: ADMIN_EMAIL.value() || process.env.ADMIN_EMAIL || '',
+    adminEmail: process.env.ADMIN_EMAIL || '',
     allowedOrigins: ALLOWED_ORIGINS.value() || process.env.ALLOWED_ORIGINS || '',
     githubToken: GITHUB_TOKEN.value() || process.env.GITHUB_TOKEN || '',
     githubOwner: GITHUB_OWNER.value() || process.env.GITHUB_OWNER || '',
@@ -122,7 +126,6 @@ export const adminApi = onRequest(
       GITHUB_REPO,
       GITHUB_BRANCH,
       ADMIN_UID,
-      ADMIN_EMAIL,
       ALLOWED_ORIGINS,
     ],
   },

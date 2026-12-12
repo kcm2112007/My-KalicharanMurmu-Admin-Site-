@@ -12,11 +12,13 @@ export const FORMSPREE_CONFIG = {
 };
 
 /**
- * FIREBASE CLOUD FUNCTIONS BACKEND CONFIGURATION:
- * Deploy the `functions/` directory with `firebase deploy --only functions`, then paste the
- * resulting HTTPS URL for `adminApi` below (for example:
- * https://us-central1-<project-id>.cloudfunctions.net/adminApi or https://<service>-<hash>.a.run.app).
- * Leave empty until deployed; never use localhost URLs in production.
+ * OPTION A ARCHITECTURE (ACTIVE):
+ * Firebase Firestore is the single source of truth for live portfolio content on GitHub Pages
+ * and Firebase Spark plan. No Cloud Functions, Node backend, or Firebase Blaze plan is required.
+ *
+ * LEGACY / DISCONNECTED OPTIONAL CONFIG:
+ * Retained as empty for backward compatibility with optional unused `functions/` source code.
+ * Normal CMS operations do not call Cloud Functions or require GitHub API tokens.
  */
 export const CLOUD_FUNCTIONS_CONFIG = {
   adminApiUrl: '',
